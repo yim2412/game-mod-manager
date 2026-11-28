@@ -1,5 +1,5 @@
 {
   "test": "python -m unittest discover -s tests",
-  "files": ["tools/*.py"],
+  "files": ["tools/*.py", "tools/core/*.py"],
   "preset": "if-py"
 }

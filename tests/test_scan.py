@@ -109,10 +109,11 @@ class InventoryTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.steam = self.root / "Steam"
         self.lib2 = self.root / "Lib2"
-        self._saved = (scan_games.CATALOG, scan_games.EPIC_MANIFESTS, scan_games.steam_path)
+        self._saved = (scan_games.CATALOG, scan_games.EPIC_MANIFESTS, scan_games.steam_path, scan_games.DEV_ROOT)
+        scan_games.DEV_ROOT = self.root / "dev"
 
     def tearDown(self):
-        scan_games.CATALOG, scan_games.EPIC_MANIFESTS, scan_games.steam_path = self._saved
+        scan_games.CATALOG, scan_games.EPIC_MANIFESTS, scan_games.steam_path, scan_games.DEV_ROOT = self._saved
         self.tmp.cleanup()
 
     def write(self, p: Path, text: str):

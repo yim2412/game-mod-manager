@@ -6,23 +6,23 @@
 
 from __future__ import annotations
 
-import ctypes
 import json
+import os
 import re
 import sys
 import time
-import winreg
 import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vdf  # noqa: E402
+from core import catalog as catalog_mod, fork, paths  # noqa: E402
 
-ROOT = Path(__file__).resolve().parent.parent
-CATALOG = ROOT / "catalog.json"
-OUT = ROOT / "state" / "games.json"
+CATALOG = paths.CATALOG
+OUT = paths.STATE / "games.json"
+DEV_ROOT = paths.DEV_ROOT
+steam_path = paths.steam_path  # 테스트가 바꿔 끼운다
 
-STEAM_REG_KEY = r"Software\Valve\Steam"
 EPIC_MANIFESTS = Path(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests")
 STEAM_TOOL_APPIDS = {"228980"}  # Steamworks Common Redistributables
 
@@ -42,38 +42,6 @@ META_FILES: dict[str, list[tuple[str, str]]] = {
     "pak": [],
 }
 MAX_READ = 256 * 1024  # 메타 파일은 작다. 큰 파일을 통째로 읽지 않게.
-
-
-# ---------- 경로 ----------
-
-def documents_dir() -> Path:
-    # 문서 폴더가 옮겨져 있을 수 있다(이 PC 는 C:\Documents). 환경변수로는 안 나온다.
-    buf = ctypes.create_unicode_buffer(260)
-    ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf)  # CSIDL_PERSONAL
-    return Path(buf.value)
-
-
-def steam_path() -> Path | None:
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STEAM_REG_KEY) as k:
-            return Path(winreg.QueryValueEx(k, "SteamPath")[0])
-    except OSError:
-        return None
-
-
-def placeholders(steam: Path | None) -> dict[str, str]:
-    home = Path.home()
-    return {
-        "steam_common": str(steam / "steamapps" / "common") if steam else "",
-        "documents": str(documents_dir()),
-        "userprofile": str(home),
-        "locallow": str(home / "AppData" / "LocalLow"),
-        "appdata": str(home / "AppData" / "Roaming"),
-    }
-
-
-def expand(template: str, ph: dict[str, str]) -> Path:
-    return Path(template.format(**ph))
 
 
 # ---------- 모드 이름 ----------
@@ -150,7 +118,8 @@ def workshop_items(lib: Path, appid: str, meta: str) -> list[dict]:
         if info.get("size"):
             item["size_mb"] = round(int(info["size"]) / 2**20, 1)
         if info.get("timeupdated"):
-            item["updated"] = time.strftime("%Y-%m-%d", time.localtime(int(info["timeupdated"])))
+            item["timeupdated"] = int(info["timeupdated"])
+            item["updated"] = time.strftime("%Y-%m-%d", time.localtime(item["timeupdated"]))
         items.append(item)
     return items
 
@@ -208,6 +177,8 @@ def local_mods(dirs: list[Path], meta: str) -> list[dict]:
             continue
         for sub in sorted(p for p in d.iterdir() if p.is_dir()):
             item = {"dir": str(d), "folder": sub.name, "title": None}
+            if os.path.isjunction(sub):
+                item["link_to"] = str(fork.link_target(sub))  # dev/ 수정본으로 가는 링크
             try:
                 item["title"] = mod_title(sub, meta)
             except Exception as e:
@@ -216,12 +187,26 @@ def local_mods(dirs: list[Path], meta: str) -> list[dict]:
     return out
 
 
+def forks_of(slug: str, workshop: list[dict]) -> list[dict]:
+    current = {w["id"]: w.get("timeupdated") for w in workshop}
+    out = []
+    for d in fork.list_forks(slug, DEV_ROOT):
+        try:
+            m = fork.read_meta(d)
+            wid = m.get("origin_workshop_id")
+            out.append({"dir": str(d), "origin_workshop_id": wid, "origin_title": m.get("origin_title"),
+                        "stale": fork.is_stale(d, current.get(wid)), "origin_subscribed": wid in current})
+        except Exception as e:
+            out.append({"dir": str(d), "error": f"{type(e).__name__}: {e}"})
+    return out
+
+
 def scan() -> dict:
-    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    no_mods = {k for k in catalog.get("anticheat_no_mods", {}) if not k.startswith("_")}
+    catalog = catalog_mod.load(CATALOG)
+    no_mods = catalog_mod.no_mods(catalog)
     known = catalog.get("games", {})
     steam = steam_path()
-    ph = placeholders(steam)
+    ph = paths.placeholders(steam)
 
     games = (steam_games(steam) if steam else []) + epic_games()
     for g in games:
@@ -236,7 +221,8 @@ def scan() -> dict:
         g["load_config"] = entry.get("load_config", "").format(**ph) if "{" in entry.get("load_config", "") else entry.get("load_config")
         if lib is not None:
             g["workshop"] = workshop_items(lib, appid, meta)
-        g["local_mods"] = local_mods([expand(t, ph) for t in entry.get("local_mod_dirs", [])], meta)
+        g["local_mods"] = local_mods([paths.expand(t, ph) for t in entry.get("local_mod_dirs", [])], meta)
+        g["forks"] = forks_of(g["slug"], g.get("workshop", []))
 
     return {
         "scanned_at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -281,6 +267,16 @@ def main() -> int:
     check(item_errors == 0, f"모드 항목 읽기 실패 {item_errors}건")
     # 이름을 못 읽은 항목은 실패가 아니라 정보다(구조가 다른 모드가 있다). 숫자를 보고 판단한다.
     print(f"[정보] 이름을 못 읽은 창작마당 항목 {ws_untitled}개")
+    forks = [(g["slug"], f) for g in managed for f in g.get("forks", [])]
+    print(f"[정보] 수정본 {len(forks)}개")
+    for slug, f in forks:
+        if f.get("error"):
+            print(f"[FAIL] 수정본 읽기 실패 {slug}: {f['dir']} {f['error']}")
+            ok = False
+        elif f["stale"]:
+            print(f"[주의] 원본이 수정본보다 새로움: {slug} {f['origin_title']} ({f['origin_workshop_id']})")
+        elif not f["origin_subscribed"]:
+            print(f"[정보] 원본 구독 없음 → 원본 업데이트를 알 수 없음: {slug} {f['origin_title']}")
     print(f"[정보] 저장: {OUT}")
     return 0 if ok else 1
 

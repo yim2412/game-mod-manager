@@ -7,10 +7,19 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 
 | 경로 | 역할 |
 |---|---|
-| `catalog.json` | 게임별 모드 지식(손으로 관리): 모드 폴더 위치, 로드 설정 파일, 메타 형식, **안티치트 금지 목록** |
-| `tools/scan_games.py` | Steam·Epic 매니페스트와 창작마당·로컬 모드 폴더를 읽어 `state/games.json` 생성. 읽기 전용 |
+| `catalog.json` | 게임별 모드 지식(손으로 관리): 모드 폴더, 실행 파일(`exe`), 백업 대상(`config_files`·`save_dirs`), 메타 형식, **안티치트 금지 목록** |
+| `tools/gm.py` | 명령 입구: `backup` `backups` `restore` `prune` `fork` `link` `unlink` `status` |
+| `tools/scan_games.py` | Steam·Epic 매니페스트와 창작마당·로컬 모드 폴더·수정본을 읽어 `state/games.json` 생성. 읽기 전용 |
 | `tools/vdf.py` | Valve KeyValues(VDF/ACF) 파서 |
-| `tests/test_scan.py` | 가짜 VDF·가짜 모드 폴더로 파서 검증 |
+| `tools/core/settings.py` | 조정할 상수(백업 보관 수 등)는 여기에만 |
+| `tools/core/paths.py` | 문서 폴더·Steam·앱 데이터(`%APPDATA%\게임관리`, 테스트는 `GAMEMGR_HOME`) |
+| `tools/core/catalog.py` | catalog.json 을 `Game` 으로 (slug·appid 둘 다로 찾기) |
+| `tools/core/backup.py` | 백업 만들기·sha256 검증·복원(미리 보기 기본, 복원 전 자동 백업)·정리. 링크는 따라가지 않는다 |
+| `tools/core/running.py` | 게임 실행 여부 (`tasklist`, OEM 코드페이지) |
+| `tools/core/adapter.py` | 어댑터 틀 `GameAdapter` · `Mod` · `State`. `write_state()` 순서 고정: 실행 중 거부 → 백업 → 쓰기 → 재확인 |
+| `tools/core/fork.py` | 수정본 복사(`FORK.json`)·junction 걸기/풀기·원본이 더 새로운지 |
+| `tests/test_scan.py` | 가짜 VDF·가짜 모드 폴더로 스캐너 검증 |
+| `tests/test_core.py` | 임시 폴더로 공통 틀·gm 명령 검증. 실제 `%APPDATA%`·게임을 건드리지 않는다 |
 | `state/` | 스캔 결과. **git 제외**(이 PC 의 경로·목록) |
 | `games/<slug>/` | 관리를 시작한 게임만: `README.md`(방식·기록·겪은 문제), 수정본 목록 |
 | `dev/<모드>/` | 직접 만들거나 고치는 모드 소스 |
@@ -20,8 +29,14 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 
 ```powershell
 python tools/scan_games.py          # 스캔 + 요약, [OK]/[FAIL]
+python tools/gm.py status rimworld   # 실행 여부·백업 대상 존재·백업/수정본 수
 python -m unittest discover -s tests
+node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 72개·테스트 49개 23분 39초(2026-11-29 실측)
+                                     # 못 잡는 3개(gm.py:53·70, scan_games.py:248)는 출력 전용이라 일부러 둔다
+                                     # 남은 시간 표시는 믿지 않는다 — 변이마다 테스트 길이가 크게 달라 평균이 틀린다
 ```
+
+- `junction` 대상은 `os.readlink` 가 `\\?\C:\...` 로 돌려준다 → 비교할 때는 `fork.link_target()` 을 쓴다(그대로 비교해 같은 링크를 "다른 곳"으로 판정했었다).
 
 ## 이 PC 의 사실 (2026-11-28 실측)
 

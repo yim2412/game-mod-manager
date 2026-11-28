@@ -18,6 +18,22 @@ python -m unittest discover -s tests
 `scan_games.py`는 Steam과 Epic의 설치 정보, 창작마당 폴더, 게임별 모드 폴더를 읽어
 `state/games.json`에 씁니다. 게임 파일은 읽기만 하고 바꾸지 않습니다.
 
+백업과 수정본은 `gm.py`로 다룹니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `python tools/gm.py status <게임>` | 게임이 켜져 있는지, 백업할 파일이 있는지 보여 줍니다 |
+| `python tools/gm.py backup <게임>` | 설정 파일과 세이브를 백업합니다 |
+| `python tools/gm.py backups <게임>` | 백업 목록을 보여 주고 각 백업이 온전한지 확인합니다 |
+| `python tools/gm.py restore <백업폴더>` | 되돌릴 내용을 보여 줍니다. `--yes`를 붙여야 실제로 되돌립니다 |
+| `python tools/gm.py prune <게임>` | 최근 10개만 남기고 지웁니다. `--keep`으로 만든 백업은 남깁니다 |
+| `python tools/gm.py fork <게임> <창작마당ID>` | 창작마당 모드를 `dev/`로 복사합니다 |
+| `python tools/gm.py link <게임> <이름>` | 게임 모드 폴더에 `dev/` 사본으로 가는 링크를 겁니다 |
+| `python tools/gm.py unlink <게임> <이름>` | 링크만 지웁니다. 사본은 남습니다 |
+
+`<게임>`에는 `rimworld` 같은 이름이나 Steam 앱 번호를 씁니다. 목록은 `catalog.json`에 있습니다.
+게임이 켜져 있으면 되돌리기를 거부합니다. 켜진 채로 바꾸면 게임이 끝날 때 덮어쓰기 때문입니다.
+
 ## 데이터 출처
 
 | 출처 | 위치 |
