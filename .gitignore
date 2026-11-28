@@ -1,0 +1,18 @@
+# 스캔 결과: 이 PC 의 설치 경로·모드 목록 (재생성 가능, 수집 데이터)
+state/
+
+# 백업은 %APPDATA%\게임관리\backups\ 에 둔다. 혹시 여기 생기면 막는다
+backups/
+
+# 남이 만든 모드 바이너리를 저장소에 넣지 않는다
+*.pak
+*.ucas
+*.utoc
+*_legacy.bin
+
+__pycache__/
+*.pyc
+.venv/
+dist/
+build/
+.env

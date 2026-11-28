@@ -1,0 +1,72 @@
+{
+  "_설명": "게임별 모드 지식. 손으로 관리한다. 스캔 결과(state/games.json)와 달리 커밋 대상이다. 경로 자리표시자: {steam_common} {documents} {userprofile} {locallow} {appdata}",
+  "anticheat_no_mods": {
+    "_설명": "커널 안티치트·온라인 전용. 파일을 건드리면 계정 정지 위험이 있어 모드를 다루지 않는다.",
+    "578080": "PUBG: BATTLEGROUNDS",
+    "1517290": "Battlefield 2042",
+    "1238810": "Battlefield V",
+    "359550": "Rainbow Six Siege",
+    "2507950": "Delta Force",
+    "236390": "War Thunder",
+    "924970": "Back 4 Blood",
+    "3240220": "GTA V Enhanced (온라인 BattlEye)",
+    "271590": "GTA V Legacy (온라인 BattlEye)"
+  },
+  "games": {
+    "108600": {
+      "slug": "project-zomboid",
+      "meta": "zomboid",
+      "local_mod_dirs": ["{userprofile}/Zomboid/mods", "{userprofile}/Zomboid/Workshop"],
+      "load_config": "세이브별 mods.txt · 서버는 Zomboid/Server/<이름>.ini 의 Mods= / WorkshopItems="
+    },
+    "289070": {
+      "slug": "civ6",
+      "meta": "civ6",
+      "local_mod_dirs": ["{documents}/My Games/Sid Meier's Civilization VI/Mods"],
+      "load_config": "{documents}/My Games/Sid Meier's Civilization VI/Mods.sqlite"
+    },
+    "294100": {
+      "slug": "rimworld",
+      "meta": "rimworld",
+      "local_mod_dirs": ["{steam_common}/RimWorld/Mods"],
+      "load_config": "{locallow}/Ludeon Studios/RimWorld by Ludeon Studios/Config/ModsConfig.xml"
+    },
+    "322330": {
+      "slug": "dont-starve-together",
+      "meta": "klei_dst",
+      "local_mod_dirs": ["{steam_common}/Don't Starve Together/mods"],
+      "load_config": "{steam_common}/Don't Starve Together/mods/modsettings.lua · 서버는 클러스터별 modoverrides.lua"
+    },
+    "457140": {
+      "slug": "oxygen-not-included",
+      "meta": "klei_oni",
+      "local_mod_dirs": ["{documents}/Klei/OxygenNotIncluded/mods/Local", "{documents}/Klei/OxygenNotIncluded/mods/Dev"],
+      "_주의": "mods/Steam 은 창작마당 사본이라 로컬 모드로 세지 않는다. 직접 만든 모드는 Local(배포용) 또는 Dev 에 둔다.",
+      "load_config": "{documents}/Klei/OxygenNotIncluded/mods/mods.json"
+    },
+    "529340": {
+      "slug": "victoria3",
+      "meta": "paradox",
+      "local_mod_dirs": ["{documents}/Paradox Interactive/Victoria 3/mod"],
+      "load_config": "Paradox 런처 playset (launcher-v2.sqlite)"
+    },
+    "262060": {
+      "slug": "darkest-dungeon",
+      "meta": "darkest",
+      "local_mod_dirs": ["{steam_common}/DarkestDungeon/mods"],
+      "load_config": "게임 내 모드 화면 (세이브별)"
+    },
+    "431960": {
+      "slug": "wallpaper-engine",
+      "meta": "wallpaper",
+      "local_mod_dirs": [],
+      "load_config": "앱 안에서 관리"
+    },
+    "4704690": {
+      "slug": "meccha-chameleon",
+      "meta": "pak",
+      "local_mod_dirs": [],
+      "load_config": "확인 필요 (UE .pak 맵 모드)"
+    }
+  }
+}
