@@ -37,6 +37,9 @@ class VdfTest(unittest.TestCase):
         self.assertEqual(d["1"]["path"], r"D:\SteamLibrary")
         self.assertEqual(d["0"]["apps"], {"294100": "123"})
 
+    def test_unquoted_tokens(self):
+        self.assertEqual(vdf.loads("a b\nc { d e }"), {"a": "b", "c": {"d": "e"}})
+
     def test_unbalanced_raises(self):
         with self.assertRaises(ValueError):
             vdf.loads('"a" { "b" "c"')

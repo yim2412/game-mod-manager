@@ -31,11 +31,16 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 python tools/scan_games.py          # 스캔 + 요약, [OK]/[FAIL]
 python tools/gm.py status rimworld   # 실행 여부·백업 대상 존재·백업/수정본 수
 python -m unittest discover -s tests
-node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 72개·테스트 49개 23분 39초(2026-11-29 실측)
+node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 73개 1분 35초(2026-11-29 실측)
+                                     # 몇 분을 넘기면 무한 루프 변이다 — 끝난 뒤 남은 python 이 없는지 본다(아래)
                                      # 못 잡는 3개(gm.py:53·70, scan_games.py:248)는 출력 전용이라 일부러 둔다
                                      # 남은 시간 표시는 믿지 않는다 — 변이마다 테스트 길이가 크게 달라 평균이 틀린다
 ```
 
+- **변이 측정이 고아 프로세스를 남겼다(2026-11-29).** `vdf._tokens` 의 따옴표 없는 토큰 분기가 한 글자도 못 읽으면
+  위치가 안 움직여 무한 루프였다. 변이 2건이 매번 거기 빠졌고, `mutate.js` 는 10분 뒤 셸만 끊어 python 이 남았다 —
+  측정 한 번에 20분, 고아 8개가 CPU 를 계속 먹었다. 사용자가 *"아직도 하는 중이야?"* 를 묻고서야 찾았다.
+  이제 진행이 없으면 `ValueError`. **루프를 새로 쓰면 매 바퀴 진행하는지 본다.**
 - `junction` 대상은 `os.readlink` 가 `\\?\C:\...` 로 돌려준다 → 비교할 때는 `fork.link_target()` 을 쓴다(그대로 비교해 같은 링크를 "다른 곳"으로 판정했었다).
 
 ## 이 PC 의 사실 (2026-11-28 실측)

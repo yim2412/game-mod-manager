@@ -37,6 +37,9 @@ def _tokens(text: str):
             j = i
             while j < n and not text[j].isspace() and text[j] not in '{}"':
                 j += 1
+            if j == i:
+                # 한 글자도 못 읽으면 i 가 그대로라 루프가 끝나지 않는다. 멈추지 말고 실패한다.
+                raise ValueError(f"{i}번째 글자 {text[i]!r} 를 읽을 수 없다")
             yield ("s", text[i:j])
             i = j
 
