@@ -442,7 +442,7 @@ class ScanReportTest(Tmp):
         self.assertEqual(rc, 1)
         self.assertIn("[FAIL] 수정본 읽기 실패", out)
         self.assertIn("[주의] 원본이 수정본보다 새로움: rim 새것", out)
-        self.assertIn("원본 구독 없음 → 원본 업데이트를 알 수 없음: rim 끊김", out)
+        self.assertIn("[주의] 원본 구독 없음 → 원본 업데이트를 알 수 없음: rim 끊김", out)
         self.assertNotIn("멀쩡", out)
 
 

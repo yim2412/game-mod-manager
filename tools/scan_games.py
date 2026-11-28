@@ -276,7 +276,8 @@ def main() -> int:
         elif f["stale"]:
             print(f"[주의] 원본이 수정본보다 새로움: {slug} {f['origin_title']} ({f['origin_workshop_id']})")
         elif not f["origin_subscribed"]:
-            print(f"[정보] 원본 구독 없음 → 원본 업데이트를 알 수 없음: {slug} {f['origin_title']}")
+            # 규칙은 "원본 구독 유지"다. 구독이 없으면 업데이트를 감지할 수 없다
+            print(f"[주의] 원본 구독 없음 → 원본 업데이트를 알 수 없음: {slug} {f['origin_title']}")
     print(f"[정보] 저장: {OUT}")
     return 0 if ok else 1
 
