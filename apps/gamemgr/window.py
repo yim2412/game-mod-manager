@@ -20,7 +20,8 @@ import translation
 import updatecheck
 from translate import names
 from version import RELEASES_URL, VERSION
-from widgets import NoScrollComboBox
+from widgets import BannerFrame, NoScrollComboBox
+import gameart
 from workers import Runner
 
 ROLE_ID = Qt.ItemDataRole.UserRole
@@ -131,7 +132,7 @@ class MainWindow(QMainWindow):
         ready = [e for e in entries if e.supported]
         later = [e for e in entries if not e.supported]
         for e in ready:
-            it = QListWidgetItem(theme.dot_icon(theme.game_color(e.game.slug)),
+            it = QListWidgetItem(theme.dot_icon(self._accent(e.game)),
                                  e.title if e.installed else f"{e.title}  (설정 파일 없음)")
             it.setData(ROLE_ID, e)
             if not e.installed:
@@ -151,6 +152,12 @@ class MainWindow(QMainWindow):
         if self.games.count() and self.games.item(0).flags() & Qt.ItemFlag.ItemIsEnabled:
             self.games.setCurrentRow(0)
 
+    @staticmethod
+    def _accent(game) -> str:
+        """왼쪽 목록 점·제목·테마의 색: 게임 그림에서 뽑은 색, 없으면 손으로 고른 색."""
+        art = gameart.load(game.appid)
+        return art.accent if art else theme.game_color(game.slug)
+
     def _pick_game(self, cur, _prev):
         if cur is None:
             return
@@ -168,8 +175,7 @@ class MainWindow(QMainWindow):
     def _mods_tab(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
-        banner = QFrame()          # 게임 색 그라데이션 배너(게임별 테마 — theme.build_qss 의 QFrame#banner)
-        banner.setObjectName("banner")
+        banner = self.banner = BannerFrame()   # 게임 그림 배너(gameart) — 그림이 없으면 QSS 의 #banner 그라데이션
         top = QHBoxLayout(banner)
         top.setContentsMargins(16, 8, 8, 8)
         self.title = QLabel("게임을 고르세요")
@@ -254,9 +260,12 @@ class MainWindow(QMainWindow):
                 return
         game = self.entry.game
         self.title.setText(self.entry.title)
-        self.title.setStyleSheet(f"color: {theme.game_color(game.slug)};")   # 게임마다 고유 색
+        art = gameart.load(game.appid)      # Steam 캐시의 게임 그림·그림에서 뽑은 색(없으면 None → 손으로 고른 색)
+        accent = self._accent(game)
+        self.title.setStyleSheet(f"color: {accent};")
         if self._theme_slug != game.slug:   # 게임이 바뀔 때만 — 스타일을 다시 입히는 일이라 비싸다
-            theme.apply_game(self, game.slug)
+            theme.apply_game(self, game.slug, accent)
+            self.banner.set_art(art)
             self._theme_slug = game.slug
         self.statusBar().showMessage("불러오는 중…")
 

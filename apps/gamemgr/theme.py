@@ -94,14 +94,14 @@ def luma(c: str) -> float:
     return (0.2126 * q.red() + 0.7152 * q.green() + 0.0722 * q.blue()) / 255
 
 
-def palette(slug: str | None = None) -> dict[str, str]:
+def palette(slug: str | None = None, accent: str | None = None) -> dict[str, str]:
     """색 묶음. slug 가 없으면 기본(파랑), 있으면 그 게임 색으로."""
     base = {"bg": BG, "panel": PANEL, "panel_alt": PANEL_ALT, "border": BORDER, "accent": ACCENT,
             "accent_hover": ACCENT_HOVER, "accent_soft": ACCENT_SOFT, "on_accent": ON_ACCENT, "check": CHECK_SVG,
             "banner": ACCENT_SOFT}
     if slug is None:
         return base
-    a = game_color(slug)
+    a = accent or game_color(slug)          # 게임 그림에서 뽑은 색이 있으면 그것(gameart)
     light = luma(a) > LIGHT_LUMA
     return {"bg": mix(a, BG, TINT_BG), "panel": mix(a, PANEL, TINT_PANEL), "panel_alt": mix(a, PANEL_ALT, TINT_PANEL),
             "border": mix(a, BORDER, TINT_BORDER), "accent": a, "accent_hover": mix(WHITE, a, HOVER_LIGHTEN),
@@ -232,9 +232,14 @@ def apply(app, slug: str | None = None) -> None:
     app.setStyleSheet(build_qss(p))
 
 
-def apply_game(window, slug: str | None) -> None:
+def apply_game(window, slug: str | None, accent: str | None = None) -> None:
     """게임을 고를 때마다(창이 부른다). 앱 전체가 아니라 그 창에만 — 창을 부모로 여는 대화상자도 따라온다.
     앱 전체(app.setStyleSheet)에 입히면 모든 위젯을 다시 그려 테스트가 17초 → 36초로 늘었다(실측)."""
-    p = palette(slug)
+    p = palette(slug, accent)
     window.setPalette(_qpalette(p))
     window.setStyleSheet(build_qss(p))
+
+# 게임 그림 배너(gameart) — 왼쪽을 어둡게 덮어 글자가 읽히게. 바탕(BG) 색의 불투명도(0~255), 왼쪽 → 가운데 → 오른쪽
+BANNER_SHADE = (235, 160, 50)
+BANNER_SHADE_MID = 0.55   # 가운데 값의 자리(0~1)
+BANNER_BAR = 6            # 왼쪽 강조색 막대 폭

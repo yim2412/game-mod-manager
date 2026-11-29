@@ -45,6 +45,7 @@ class WindowSmoke(Civ6Base):
                         model.GameEntry(self.game, "설정 없음", True, False)]
         self.answer = QMessageBox.StandardButton.Yes
         self.questions = []
+        self.art = None
 
         def question(*a, **k):
             self.questions.append(a[1])
@@ -52,6 +53,7 @@ class WindowSmoke(Civ6Base):
 
         self.patches = [
             Patch(window, "game_entries", lambda: self.entries),
+            Patch(window.gameart, "load", lambda appid, root=None: self.art),   # 이 PC 의 진짜 Steam 그림에 기대지 않는다
             Patch(QMessageBox, "exec", lambda box: (self.asked.append(box.text()), QMessageBox.StandardButton.Ok)[1]),
             Patch(QMessageBox, "question", staticmethod(question)),
             Patch(QMessageBox, "information", staticmethod(lambda *a, **k: self.asked.append(a[2]))),
@@ -453,6 +455,34 @@ class WindowSmoke(Civ6Base):
             self.assertIn(civ["check"], self.w.styleSheet())
         finally:
             self.w.entry.game.slug = "test-civ"
+
+    def test_banner_uses_game_art_when_present(self):
+        import gameart
+        from PySide6.QtGui import QColor, QImage
+        hero = QImage(400, 120, QImage.Format.Format_ARGB32)
+        hero.fill(QColor("#2a6f6a"))
+        logo = QImage(200, 60, QImage.Format.Format_ARGB32)
+        logo.fill(QColor("#ffffff"))
+        self.assertIsNone(self.w.banner.art)                                         # 그림이 없으면 색 테마만
+        left0 = self.w.banner.layout().contentsMargins().left()
+        self.art = gameart.Art(hero, logo, "#3aa597")
+        self.w._theme_slug = None
+        self.w.reload()
+        self.wait(lambda: not self.w.runner.busy())
+        self.assertIs(self.w.banner.art, self.art)
+        self.assertIn("#3aa597", self.w.styleSheet())                                # 그림에서 뽑은 색이 테마로
+        self.assertIn("#3aa597", self.w.title.styleSheet())
+        self.assertGreater(self.w.banner.layout().contentsMargins().left(), left0)   # 로고 자리만큼 비운다
+        shot = self.w.banner.grab().toImage()                                       # 그림 그리기가 죽지 않고
+        logo_spot = shot.pixelColor(30, shot.height() // 2)                         # 왼쪽 로고 자리에 흰 로고가 그려졌다
+        self.assertGreater(logo_spot.lightness(), 200)
+        self.assertLess(shot.pixelColor(shot.width() - 5, 5).lightness(), 200)      # 로고 밖은 어두운 그림
+        self.art = None
+        self.w._theme_slug = None
+        self.w.reload()
+        self.wait(lambda: not self.w.runner.busy())
+        self.assertIsNone(self.w.banner.art)
+        self.assertEqual(self.w.banner.layout().contentsMargins().left(), left0)
 
     # ---------- 새 버전 확인 ----------
     def test_update_button_only_when_newer(self):

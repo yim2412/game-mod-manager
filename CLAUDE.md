@@ -44,6 +44,7 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tools/core/share.py` | **모드 공유 코드** `GMM1-<게임>.<본문>`: 만들기·읽기·계획(코드에 있는 것 켜기, 없는 것 끄기, 이 PC 에 없는 창작마당 번호)·`write_state` 로 적용. 항목 안 모드 일부만 켜졌으면 `번호/식별자` |
 | `tools/core/steamugc.py` | **창작마당 자동 구독**: 게임에 깔린 `steam_api64.dll`(입구 `SteamAPI_SteamUGC_vNNN` 있는 것) 을 따로 띄운 worker 프로세스에서 그 게임 appid 로 열어 구독·받기 대기. 배포판은 같은 exe 를 `--steam-worker` 로 |
 | `apps/gamemgr/theme.py` · `assets/` | **색·글꼴(맑은 고딕)·글씨 크기·모서리·여백은 여기에만**(어두운 테마). `apply(app)` 가 Fusion+팔레트+글꼴+QSS. QSS 에 글꼴 지정 금지(피파 78 ③). 표 칸 여백은 QSS `::item` 이 아니라 칸 너비로 — `::item` 규칙이 있으면 줄마다 준 배경(바꾼 줄 강조)이 안 보였다(실측). 그림은 `asset()`(배포판 `_MEIPASS/assets`) |
+| `apps/gamemgr/gameart.py` · `widgets.BannerFrame` | **게임 그림 배너**: Steam `appcache\librarycache\<appid>\**\library_hero.jpg`·`logo.png` 를 읽기만(배포·저장소에 안 넣음). 강조색은 그림의 선명한 색을 밝기 범위로 맞춰 뽑는다(손으로 고른 빅토리아 3 진홍·림월드 연두는 게임과 무관했다 — 사용자 지적). 어두운 로고(문명 6)는 밝게 바꿔 그린다. 그림 없으면 `GAME_COLORS`. **창 테스트는 `gameart.load` 를 막아 둔다** — 가짜 게임이 문명 6 번호라 진짜 그림을 읽었다 |
 | (게임별 테마) | `theme.palette(slug)` → `build_qss` → `apply_game(창, slug)`. **앱 전체가 아니라 창에만** 입힌다 — 앱 전체에 입히면 모든 위젯을 다시 그려 테스트가 17초 → 36초(실측). 게임이 바뀔 때만 입힌다. 밝은 강조색(금색·초록)은 진한 글자·진한 체크(`check_dark.svg`) |
 | (창 크기) | 처음 `WINDOW_DEFAULT`(1600×900, 화면보다 크면 화면의 90%), 최소 `WINDOW_MIN`(1000×600), 끌 때 `window.json` 에 saveGeometry. 깨지면 기본 크기. 테스트의 가상 화면은 800×800 이라 폭이 줄어든다 — 높이로 잰다 |
 | `tests/test_theme.py` | 색 숫자가 테마 밖에 없는지(검사기 자체도 먼저 잰다) · QSS 글꼴 없음 · 그림 파일과 spec 의 `assets` |
