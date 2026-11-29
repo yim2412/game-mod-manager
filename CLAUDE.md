@@ -44,6 +44,8 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tools/core/share.py` | **모드 공유 코드** `GMM1-<게임>.<본문>`: 만들기·읽기·계획(코드에 있는 것 켜기, 없는 것 끄기, 이 PC 에 없는 창작마당 번호)·`write_state` 로 적용. 항목 안 모드 일부만 켜졌으면 `번호/식별자` |
 | `tools/core/steamugc.py` | **창작마당 자동 구독**: 게임에 깔린 `steam_api64.dll`(입구 `SteamAPI_SteamUGC_vNNN` 있는 것) 을 따로 띄운 worker 프로세스에서 그 게임 appid 로 열어 구독·받기 대기. 배포판은 같은 exe 를 `--steam-worker` 로 |
 | `apps/gamemgr/theme.py` · `assets/` | **색·글꼴(맑은 고딕)·글씨 크기·모서리·여백은 여기에만**(어두운 테마). `apply(app)` 가 Fusion+팔레트+글꼴+QSS. QSS 에 글꼴 지정 금지(피파 78 ③). 표 칸 여백은 QSS `::item` 이 아니라 칸 너비로 — `::item` 규칙이 있으면 줄마다 준 배경(바꾼 줄 강조)이 안 보였다(실측). 그림은 `asset()`(배포판 `_MEIPASS/assets`) |
+| (게임별 테마) | `theme.palette(slug)` → `build_qss` → `apply_game(창, slug)`. **앱 전체가 아니라 창에만** 입힌다 — 앱 전체에 입히면 모든 위젯을 다시 그려 테스트가 17초 → 36초(실측). 게임이 바뀔 때만 입힌다. 밝은 강조색(금색·초록)은 진한 글자·진한 체크(`check_dark.svg`) |
+| (창 크기) | 처음 `WINDOW_DEFAULT`(1600×900, 화면보다 크면 화면의 90%), 최소 `WINDOW_MIN`(1000×600), 끌 때 `window.json` 에 saveGeometry. 깨지면 기본 크기. 테스트의 가상 화면은 800×800 이라 폭이 줄어든다 — 높이로 잰다 |
 | `tests/test_theme.py` | 색 숫자가 테마 밖에 없는지(검사기 자체도 먼저 잰다) · QSS 글꼴 없음 · 그림 파일과 spec 의 `assets` |
 | `tools/core/presets.py` · `apps/gamemgr/preset_ui.py` | **프리셋** = 이름 + 공유 코드 + 저장 시각(`%APPDATA%\게임관리\presets\<게임>.json`, safeio). 적용은 코드 넣기 창을 프리셋 코드로 채워 연다(같은 안전장치). 깨진 파일은 덮어쓰기 전 `.json.broken` |
 | `tests/test_presets.py` | 저장·덮어쓰기·삭제·이름 규칙·다른 게임 코드·깨진 파일 (창은 `test_app_smoke`) |
@@ -152,6 +154,7 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 - Klei(ONI·DST) 창작마당 항목은 `<숫자>_legacy.bin`(zip) 한 파일이다. ONI 는 `mod.yaml` 에
   이름이 없고(`staticID` 만) 이름은 `mods/mods.json` 의 `label.title` 에만 있다.
 - DST 설치 폴더 `mods/workshop-<id>` 는 창작마당 모드의 풀린 사본이다.
+- **2026-11-30 사용자 결정: Don't Starve Together · Darkest Dungeon · MECCHA CHAMELEON · Wallpaper Engine 은 이 프로젝트에서 뺀다**(catalog 에서 지움). 위 DST 사실은 그때 잰 기록이라 남긴다.
 - RimWorld(2026-11-29): 게임 1.6.4871, DLC 없음, **켜진 모드는 본편뿐**(구독 76개는 받아만 둠). 76개 모두 1.6 지원,
   의존 모드 누락 0, 서로 충돌 0. Faster Biosculpter Pod 만 Ideology DLC 가 필요해 못 쓴다.
 

@@ -46,3 +46,9 @@ STEAM_DLL_DEPTH = 4                # 게임 폴더 안 steam_api64.dll 을 찾�
 UPDATE_FILE = "update.json"        # 앱 데이터 아래. 마지막 확인 시각과 결과(하루 한 번만 묻는다)
 UPDATE_EVERY_S = 24 * 3600
 UPDATE_TIMEOUT_S = 5               # 프로그램이 늦게 뜨지 않게 짧게(작업 스레드에서 돈다)
+
+# 창 크기(프로그램)
+WINDOW_FILE = "window.json"        # 앱 데이터 아래. 끌 때의 창 크기·위치(Qt saveGeometry, base64)
+WINDOW_DEFAULT = (1600, 900)       # 처음 켤 때(사용자 요청 2026-11-30)
+WINDOW_SCREEN_MAX = 0.9            # 화면이 더 작으면(노트북 1366x768 등) 화면의 이만큼 안으로
+WINDOW_MIN = (1000, 600)           # 이보다 작게 줄이지 않는다(표가 열 줄 넘게, 위 버튼이 안 잘리게). 저장된 크기가 더 작아도 이것으로

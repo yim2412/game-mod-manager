@@ -400,6 +400,60 @@ class WindowSmoke(Civ6Base):
         self.assertEqual(colors["실패: 막힘"], theme.BAD)
         self.assertNotEqual(colors["성공"], theme.BAD)
 
+    # ---------- 창 크기 기억 · 게임별 테마 ----------
+    def test_window_size_default_then_remembered(self):
+        from core import settings
+        from PySide6.QtCore import QRect
+
+        class Screen:
+            def __init__(s, w, h):
+                s.r = QRect(0, 0, w, h)
+
+            def availableGeometry(s):
+                return s.r
+
+        self.assertEqual(window._fit_screen((1600, 900), Screen(2560, 1400)), (1600, 900))   # 큰 화면은 그대로
+        self.assertEqual(window._fit_screen((1600, 900), Screen(1366, 728)), (1229, 655))    # 노트북은 화면의 90%
+        self.assertEqual(window._fit_screen((1600, 900), Screen(800, 500)), settings.WINDOW_MIN)   # 최소보다는 작게 안 잡는다
+        self.assertEqual((self.w.minimumWidth(), self.w.minimumHeight()), settings.WINDOW_MIN)
+        self.w.resize(300, 200)                                                     # 최소보다 작게 줄이려 해도
+        self.assertEqual((self.w.width(), self.w.height()), settings.WINDOW_MIN)
+        self.assertFalse(self.w._geometry_file().exists())
+        w2 = window.MainWindow()
+        self.assertEqual((w2.width(), w2.height()), window._fit_screen(settings.WINDOW_DEFAULT))   # 처음은 기본 크기
+        w2.resize(700, 460)                                                         # 기본과 다른 크기
+        w2.show()
+        self.wait(lambda: not w2.runner.busy())                                     # 불러오는 중엔 닫기를 미룬다(안전장치)
+        kept = (w2.width(), w2.height())                                            # 최소 폭·가상 화면에 맞춰진 실제 크기
+        self.assertNotEqual(kept, window._fit_screen(settings.WINDOW_DEFAULT))
+        w2.close()
+        self.assertTrue(w2._geometry_file().exists())                               # 끌 때 남긴다
+        w3 = window.MainWindow()
+        # 가상 화면은 800x800 이고 창 최소 폭이 878 이라 폭은 화면에 맞춰 줄어든다(실제 화면에선 없는 일) — 높이로 잰다
+        self.assertEqual(w3.height(), kept[1])                                      # 다음에 그 크기로
+        w3.runner.wait()
+        w3._upd = None
+        w3._geometry_file().write_text("{깨짐", encoding="utf-8")
+        w4 = window.MainWindow()
+        self.assertEqual((w4.width(), w4.height()), window._fit_screen(settings.WINDOW_DEFAULT))   # 깨지면 기본 크기
+        for w in (w2, w3, w4):
+            w.runner.wait()
+
+    def test_game_theme_follows_selected_game(self):
+        import theme
+        self.assertIn(theme.game_color(self.game.slug), self.w.styleSheet())         # 지금 게임의 색이 창에
+        civ = theme.palette("civ6")
+        self.assertEqual(civ["accent"], theme.GAME_COLORS["civ6"])
+        self.w._theme_slug = None
+        self.w.entry.game.slug = "civ6"                                              # 가짜 게임을 문명 6 으로 보이게
+        try:
+            self.w.reload()
+            self.wait(lambda: not self.w.runner.busy())
+            self.assertIn(civ["accent"], self.w.styleSheet())
+            self.assertIn(civ["check"], self.w.styleSheet())
+        finally:
+            self.w.entry.game.slug = "test-civ"
+
     # ---------- 새 버전 확인 ----------
     def test_update_button_only_when_newer(self):
         import updatecheck as uc

@@ -34,7 +34,26 @@ class ThemeRulesTest(unittest.TestCase):
         import theme
         self.assertNotRegex(theme.QSS, r"font(-family|-size)?\s*:")
 
+    def test_game_palettes_are_distinct_and_readable(self):
+        import theme
+        ps = {s: theme.palette(s) for s in ("civ6", "victoria3", "rimworld")}
+        self.assertEqual(len({p["accent"] for p in ps.values()}), 3)                  # 게임마다 다르다
+        self.assertEqual(len({p["bg"] for p in ps.values()}), 3)
+        for slug, p in ps.items():
+            # 강조색 위 글자: 밝은 색(금색·초록)엔 진한 글자, 어두운 색엔 흰 글자 — 대비가 큰 쪽
+            light = theme.luma(p["accent"]) > theme.LIGHT_LUMA
+            self.assertEqual(p["on_accent"], theme.TEXT_ON_LIGHT if light else theme.WHITE, slug)
+            self.assertEqual(p["check"], theme.CHECK_DARK_SVG if light else theme.CHECK_SVG, slug)
+            self.assertIn(p["accent"], theme.build_qss(p))
+        self.assertTrue(theme.luma(ps["civ6"]["accent"]) > theme.LIGHT_LUMA)          # 금색은 밝은 쪽
+        self.assertFalse(theme.luma(ps["victoria3"]["accent"]) > theme.LIGHT_LUMA)    # 진홍은 어두운 쪽
+        self.assertEqual(theme.palette(None)["accent"], theme.ACCENT)
+        self.assertEqual(theme.palette("없는-게임")["accent"], theme.ACCENT)
+        self.assertEqual(theme.mix("#ffffff", "#000000", 0.5), "#808080")
+
     def test_assets_exist_and_are_bundled(self):
+        import theme
+        self.assertTrue(Path(theme.CHECK_DARK_SVG).is_file())
         import theme
         self.assertTrue(Path(theme.CHECK_SVG).is_file())
         self.assertIn("url(" + theme.CHECK_SVG + ")", theme.QSS)

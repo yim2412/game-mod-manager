@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QSplitter, QTableWidget,
                                QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from model import GameView, backups_of, game_entries, human_error, recent_log
 from model import adapter, backup  # 같은 core 모듈(경로는 model 이 잡는다)
+from core import paths, safeio, settings
 import notice
 import preset_ui
 import share_ui
@@ -42,6 +43,17 @@ def _item(text, align_center=False) -> QTableWidgetItem:
     return it
 
 
+def _fit_screen(size: tuple[int, int], screen=None) -> tuple[int, int]:
+    """처음 크기. 화면이 더 작으면 화면의 WINDOW_SCREEN_MAX 안으로 — 1366x768 노트북에서 창이 화면을 넘지 않게."""
+    s = screen if screen is not None else QApplication.primaryScreen()
+    if s is None:
+        return size
+    a = s.availableGeometry()
+    cap = settings.WINDOW_SCREEN_MAX
+    w, h = min(size[0], int(a.width() * cap)), min(size[1], int(a.height() * cap))
+    return max(w, settings.WINDOW_MIN[0]), max(h, settings.WINDOW_MIN[1])   # 최소보다는 작게 잡지 않는다
+
+
 def _style_table(t: QTableWidget) -> None:
     """세 표(모드·백업·기록)가 같은 모양: 줄 높이·격자 없음·줄무늬·한 줄."""
     t.verticalHeader().setVisible(False)
@@ -69,13 +81,16 @@ class MainWindow(QMainWindow):
         help_menu.addAction("새 버전 확인…", lambda: self.start_update_check(force=True))
         help_menu.addAction("정보…", self.show_about)
         self._upd = None
+        self._theme_slug = None
         self._update_url = RELEASES_URL
         self.update_btn = QPushButton("")
         self.update_btn.setObjectName("primary")
         self.update_btn.setVisible(False)
         self.update_btn.clicked.connect(self.open_update_page)
         self.statusBar().addPermanentWidget(self.update_btn)
-        self.resize(1100, 720)
+        self.setMinimumSize(*settings.WINDOW_MIN)   # 줄여도 이보다 작아지지 않는다(저장된 크기가 더 작아도)
+        self.resize(*_fit_screen(settings.WINDOW_DEFAULT))
+        self._restore_geometry()          # 지난번에 끈 크기·위치가 있으면 그것으로
         self.runner = Runner(self)
         self.runner.busy_changed.connect(self._on_busy)
         self.view: GameView | None = None
@@ -153,7 +168,10 @@ class MainWindow(QMainWindow):
     def _mods_tab(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
-        top = QHBoxLayout()
+        banner = QFrame()          # 게임 색 그라데이션 배너(게임별 테마 — theme.build_qss 의 QFrame#banner)
+        banner.setObjectName("banner")
+        top = QHBoxLayout(banner)
+        top.setContentsMargins(16, 8, 8, 8)
         self.title = QLabel("게임을 고르세요")
         self.title.setFont(theme.font(theme.PT_TITLE, bold=True))
         self.run_label = QLabel("")
@@ -183,7 +201,7 @@ class MainWindow(QMainWindow):
         top.addWidget(self.put_code_btn)
         top.addWidget(self.names_btn)
         top.addWidget(self.reload_btn)
-        v.addLayout(top)
+        v.addWidget(banner)
 
         bar = QHBoxLayout()
         self.search = QLineEdit()
@@ -237,6 +255,9 @@ class MainWindow(QMainWindow):
         game = self.entry.game
         self.title.setText(self.entry.title)
         self.title.setStyleSheet(f"color: {theme.game_color(game.slug)};")   # 게임마다 고유 색
+        if self._theme_slug != game.slug:   # 게임이 바뀔 때만 — 스타일을 다시 입히는 일이라 비싸다
+            theme.apply_game(self, game.slug)
+            self._theme_slug = game.slug
         self.statusBar().showMessage("불러오는 중…")
 
         def load():
@@ -583,7 +604,34 @@ class MainWindow(QMainWindow):
         self.runner.wait()
         if self._upd is not None:
             self._upd.wait()          # 새 버전 확인 스레드(시간 제한 5초)를 남겨 두고 닫으면 Qt 가 경고하며 죽는다
+        self._save_geometry()
         e.accept()
+
+    # ---------- 창 크기 기억 ----------
+    def _geometry_file(self):
+        return paths.app_home() / settings.WINDOW_FILE
+
+    def _save_geometry(self):
+        """끌 때 크기·위치(최대화 포함)를 남긴다. 못 남겨도 끄는 것은 막지 않는다."""
+        import base64
+        import json
+        try:
+            data = base64.b64encode(bytes(self.saveGeometry())).decode("ascii")
+            safeio.write_text_atomic(self._geometry_file(), json.dumps({"geometry": data}))
+        except OSError:
+            pass
+
+    def _restore_geometry(self) -> bool:
+        """지난번 크기로. 파일이 없거나 깨졌으면 기본 크기 그대로(화면 밖 위치는 Qt 가 화면 안으로 맞춘다)."""
+        import base64
+        import binascii
+        import json
+        from PySide6.QtCore import QByteArray
+        try:
+            raw = json.loads(self._geometry_file().read_text(encoding="utf-8"))["geometry"]
+            return bool(self.restoreGeometry(QByteArray(base64.b64decode(raw, validate=True))))
+        except (OSError, ValueError, KeyError, TypeError, binascii.Error):
+            return False
 
     # ---------- 새 버전 확인 ----------
     def start_update_check(self, checker=None, *, force=False):
