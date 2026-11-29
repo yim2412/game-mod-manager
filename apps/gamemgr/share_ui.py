@@ -51,6 +51,7 @@ class ShareDialog(QDialog):
         self.get_btn.setToolTip("Steam 창작마당에서 구독해 받습니다. Steam 이 켜져 있어야 합니다.")
         self.get_btn.clicked.connect(self.get_missing)
         self.apply_btn = QPushButton("적용")
+        self.apply_btn.setObjectName("primary")
         self.apply_btn.clicked.connect(self.apply)
         self.close_btn = QPushButton("닫기")
         self.close_btn.clicked.connect(self.close)

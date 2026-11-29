@@ -43,6 +43,8 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tools/core/adapter.py` | 어댑터 틀 `GameAdapter` · `Mod` · `State`. `write_state(new, reason, expected=)` 순서 고정: 잠금 → 실행 중 거부 → 읽은 뒤 바뀌었으면 거부 → 상태 파일 있는지 → 백업 → 쓰기 → 재확인 → 실패면 상태 파일만 되돌림 → 기록 |
 | `tools/core/share.py` | **모드 공유 코드** `GMM1-<게임>.<본문>`: 만들기·읽기·계획(코드에 있는 것 켜기, 없는 것 끄기, 이 PC 에 없는 창작마당 번호)·`write_state` 로 적용. 항목 안 모드 일부만 켜졌으면 `번호/식별자` |
 | `tools/core/steamugc.py` | **창작마당 자동 구독**: 게임에 깔린 `steam_api64.dll`(입구 `SteamAPI_SteamUGC_vNNN` 있는 것) 을 따로 띄운 worker 프로세스에서 그 게임 appid 로 열어 구독·받기 대기. 배포판은 같은 exe 를 `--steam-worker` 로 |
+| `apps/gamemgr/theme.py` · `assets/` | **색·글꼴(맑은 고딕)·글씨 크기·모서리·여백은 여기에만**(어두운 테마). `apply(app)` 가 Fusion+팔레트+글꼴+QSS. QSS 에 글꼴 지정 금지(피파 78 ③). 표 칸 여백은 QSS `::item` 이 아니라 칸 너비로 — `::item` 규칙이 있으면 줄마다 준 배경(바꾼 줄 강조)이 안 보였다(실측). 그림은 `asset()`(배포판 `_MEIPASS/assets`) |
+| `tests/test_theme.py` | 색 숫자가 테마 밖에 없는지(검사기 자체도 먼저 잰다) · QSS 글꼴 없음 · 그림 파일과 spec 의 `assets` |
 | `apps/gamemgr/share_ui.py` | 코드 넣기 창(코드 확인 → 없는 모드 받기 → 적용). 둘 다 작업 스레드, 도는 중엔 닫지 않음 |
 | `tests/test_share.py` · `test_steamugc.py` | 공유 코드(가짜 모드·가짜 DB 두 게임) · 구독(가짜 Steam·가짜 시계·진짜 worker 프로세스에 쓸 수 없는 dll) |
 | `tools/core/fork.py` | 수정본 복사(`FORK.json`)·**기준 원본 `dev/<slug>/.bases/<이름>/`**·junction 걸기/풀기·원본이 더 새로운지 |

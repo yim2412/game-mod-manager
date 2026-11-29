@@ -12,6 +12,7 @@ from model import GameView, backups_of, game_entries, human_error, recent_log
 from model import adapter, backup  # 같은 core 모듈(경로는 model 이 잡는다)
 import notice
 import share_ui
+import theme
 import translate_ui
 import translation
 from translate import names
@@ -20,7 +21,9 @@ from widgets import NoScrollComboBox
 from workers import Runner
 
 ROLE_ID = Qt.ItemDataRole.UserRole
-CHANGED_BG = QBrush(QColor(255, 244, 200))
+CHANGED_BG = QBrush(QColor(theme.CHANGED_BG))
+ON_BG = QBrush(QColor(theme.ON_BG))
+OFF_BG = QBrush(QColor(theme.OFF_BG))
 FILTERS = ["전체", "켜짐", "꺼짐", "기록 없음", "주의 있음", "바꾼 것"]
 STATE_TEXT = {True: "켜짐", False: "꺼짐", None: "꺼짐(기록 없음)"}
 # 문명 6에서 실측(2026-11-29): 구성에 기록이 없는 모드를 게임은 '비활성화 콘텐츠'에 둔다 → 화면도 꺼짐으로 보여 준다
@@ -55,6 +58,8 @@ class MainWindow(QMainWindow):
         self._filling = False
 
         self.games = QListWidget()
+        self.games.setObjectName("side")
+        self.games.setFont(theme.font(theme.PT_SIDE))
         self.games.currentItemChanged.connect(self._pick_game)
         self.tabs = QTabWidget()
         self.tabs.addTab(self._mods_tab(), "모드")
@@ -80,15 +85,27 @@ class MainWindow(QMainWindow):
         except Exception as e:  # catalog.json 이 망가져도 창은 뜬다
             self.statusBar().showMessage(human_error(e))
             return
-        for e in entries:
-            label = e.title if e.supported else f"{e.title}  (아직 지원 안 함)"
-            if e.supported and not e.installed:
-                label = f"{e.title}  (설정 파일 없음)"
-            it = QListWidgetItem(label)
+        # 지원하는 게임 먼저, 아직 지원 안 하는 게임은 "지원 예정" 아래에 이름만 흐리게(옛 판은 꼬리표가 잘렸다)
+        ready = [e for e in entries if e.supported]
+        later = [e for e in entries if not e.supported]
+        for e in ready:
+            it = QListWidgetItem(theme.dot_icon(theme.game_color(e.game.slug)),
+                                 e.title if e.installed else f"{e.title}  (설정 파일 없음)")
             it.setData(ROLE_ID, e)
-            if not (e.supported and e.installed):
+            if not e.installed:
                 it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEnabled)
             self.games.addItem(it)
+        if later:
+            head = QListWidgetItem("지원 예정")
+            head.setFlags(Qt.ItemFlag.NoItemFlags)
+            head.setFont(theme.font(theme.PT_BASE - 1, bold=True))
+            self.games.addItem(head)
+            for e in later:
+                it = QListWidgetItem(theme.dot_icon(theme.TEXT_OFF), e.title)
+                it.setData(ROLE_ID, e)
+                it.setToolTip("아직 지원하지 않는 게임입니다")
+                it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+                self.games.addItem(it)
         if self.games.count() and self.games.item(0).flags() & Qt.ItemFlag.ItemIsEnabled:
             self.games.setCurrentRow(0)
 
@@ -111,10 +128,7 @@ class MainWindow(QMainWindow):
         v = QVBoxLayout(w)
         top = QHBoxLayout()
         self.title = QLabel("게임을 고르세요")
-        f = self.title.font()
-        f.setPointSize(f.pointSize() + 3)
-        f.setBold(True)
-        self.title.setFont(f)
+        self.title.setFont(theme.font(theme.PT_TITLE, bold=True))
         self.run_label = QLabel("")
         self.reload_btn = QPushButton("새로고침")
         self.reload_btn.clicked.connect(self.reload)
@@ -122,12 +136,15 @@ class MainWindow(QMainWindow):
         top.addWidget(self.run_label)
         top.addStretch(1)
         self.names_btn = QPushButton("이름 번역…")
+        self.names_btn.setObjectName("amber")
         self.names_btn.setToolTip("목록의 모드 이름을 한국어로 번역합니다(설정 → 번역 서비스 의 키를 씁니다)")
         self.names_btn.clicked.connect(self.translate_names)
         self.copy_code_btn = QPushButton("공유 코드 복사")
+        self.copy_code_btn.setObjectName("teal")
         self.copy_code_btn.setToolTip("지금 켜진 모드 묶음을 코드로 복사합니다. 다른 사람이 [코드 넣기]로 똑같이 맞출 수 있습니다.")
         self.copy_code_btn.clicked.connect(self.copy_share_code)
         self.put_code_btn = QPushButton("코드 넣기…")
+        self.put_code_btn.setObjectName("violet")
         self.put_code_btn.setToolTip("받은 공유 코드대로 모드를 켜고 끕니다. 없는 모드는 받을 수 있습니다.")
         self.put_code_btn.clicked.connect(self.put_share_code)
         top.addWidget(self.copy_code_btn)
@@ -151,12 +168,18 @@ class MainWindow(QMainWindow):
 
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(["켜기", "순서", "이름", "출처", "창작마당", "바뀜 / 주의"])
+        for col in (2, 5):   # 글이 왼쪽에 붙는 칸은 머리글도 왼쪽(가운데면 이름과 어긋나 보인다)
+            self.table.horizontalHeaderItem(col).setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(theme.ROW_H)
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
+        self.table.setWordWrap(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         for col in (0, 1, 3, 4):
-            h.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+            h.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)   # 내용 너비 + 여백(_fit_columns). QSS ::item 여백은 줄 강조색을 덮는다
         h.setSectionResizeMode(5, QHeaderView.ResizeMode.Interactive)
         self.table.setColumnWidth(5, 280)
         self.table.itemChanged.connect(self._on_check)
@@ -167,6 +190,7 @@ class MainWindow(QMainWindow):
         self.discard_btn = QPushButton("되돌리기")
         self.discard_btn.clicked.connect(self._discard)
         self.apply_btn = QPushButton("적용")
+        self.apply_btn.setObjectName("primary")
         self.apply_btn.clicked.connect(self._apply)
         bottom.addWidget(self.pending_label, 1)
         bottom.addWidget(self.discard_btn)
@@ -184,6 +208,7 @@ class MainWindow(QMainWindow):
                 return
         game = self.entry.game
         self.title.setText(self.entry.title)
+        self.title.setStyleSheet(f"color: {theme.game_color(game.slug)};")   # 게임마다 고유 색
         self.statusBar().showMessage("불러오는 중…")
 
         def load():
@@ -196,7 +221,7 @@ class MainWindow(QMainWindow):
     def _loaded(self, result):
         self.view, on, self.names = result
         self.run_label.setText(f"● 실행 중: {', '.join(on)}" if on else "● 꺼져 있음")
-        self.run_label.setStyleSheet("color: #c0392b;" if on else "color: #27ae60;")
+        self.run_label.setStyleSheet(f"color: {theme.BAD if on else theme.GOOD};")
         self.table.setColumnHidden(1, not self.view.has_order)
         self._fill_table()
         self._refresh_side_tabs()
@@ -232,12 +257,22 @@ class MainWindow(QMainWindow):
             name = _item(ko or m.title or "(이름 없음)")
             name.setToolTip(f"원래 이름: {m.title}" if ko else "")   # 한국어로 보일 때 원래 이름은 마우스를 올리면
             self.table.setItem(r, 2, name)
-            self.table.setItem(r, 3, _item({"workshop": "창작마당", "official": "공식", "local": "로컬"}.get(m.source, m.source)))
-            self.table.setItem(r, 4, _item(m.workshop_id or ""))
+            src = _item({"workshop": "창작마당", "official": "공식", "local": "로컬"}.get(m.source, m.source))
+            src.setForeground(QBrush(QColor(theme.SOURCE_COLORS.get(m.source, theme.TEXT_DIM))))
+            self.table.setItem(r, 3, src)
+            wid = _item(m.workshop_id or "")
+            wid.setForeground(QBrush(QColor(theme.TEXT_DIM)))
+            self.table.setItem(r, 4, wid)
             self.table.setItem(r, 5, _item(""))
             self._paint_row(r, m)
         self._filling = False
+        self._fit_columns()
         self._update_pending()
+
+    def _fit_columns(self):
+        for col in (0, 1, 3, 4):
+            self.table.resizeColumnToContents(col)
+            self.table.setColumnWidth(col, self.table.columnWidth(col) + theme.CELL_PAD * 2)
 
     def _paint_row(self, r, m):
         want, orig = self.view.want[m.id], m.extra.get("enabled")
@@ -248,11 +283,14 @@ class MainWindow(QMainWindow):
         self.table.item(r, 5).setText((f"{STATE_TEXT[orig]} → {STATE_TEXT[want]}" if changed else "") +
                                       ("  ⚠ " + note if note else ""))
         self.table.item(r, 5).setToolTip(note)
+        self.table.item(r, 5).setForeground(QBrush(QColor(theme.WARN)) if note and not changed else QBrush())
         bold = QFont(self.table.font())
         bold.setBold(changed)
+        # 켤 줄은 초록, 끌 줄은 빨강 — 바꾼 방향이 색으로 보이게
+        bg = QBrush() if not changed else ON_BG if want is True else OFF_BG if want is False else CHANGED_BG
         for c in range(self.table.columnCount()):
             it = self.table.item(r, c)
-            it.setBackground(CHANGED_BG if changed else QBrush())
+            it.setBackground(bg)
             it.setFont(bold)
 
     def _on_check(self, it: QTableWidgetItem):
@@ -424,7 +462,7 @@ class MainWindow(QMainWindow):
             ok = e.get("ok", True)
             res = _item("성공" if ok else "실패: " + str(e.get("error", "")))
             if not ok:
-                res.setForeground(QBrush(QColor("#c0392b")))
+                res.setForeground(QBrush(QColor(theme.BAD)))
             self.ltable.setItem(r, 3, res)
 
     def _picked_backup(self):

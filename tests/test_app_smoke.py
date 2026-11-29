@@ -390,6 +390,22 @@ class WindowSmoke(Civ6Base):
         self.assertEqual(len(opened), 1)                                    # 못 받은 모드의 페이지를 연다
         d.close()
 
+    def test_log_tab_paints_failures_red(self):
+        import theme
+        journal.record("write_state", "test-civ", ok=False, reason="t", error="막힘")
+        journal.record("backup", "test-civ", reason="t2")
+        self.w._refresh_side_tabs()
+        colors = {self.w.ltable.item(r, 3).text(): self.w.ltable.item(r, 3).foreground().color().name()
+                  for r in range(self.w.ltable.rowCount())}
+        self.assertEqual(colors["실패: 막힘"], theme.BAD)
+        self.assertNotEqual(colors["성공"], theme.BAD)
+
+    def test_put_code_does_nothing_while_checks_pending(self):
+        import share_ui
+        self.click("dddd-ws2", True)
+        with Patch(share_ui.ShareDialog, "__init__", lambda *a, **k: self.fail("적용 안 한 체크가 있으면 창을 열지 않는다")):
+            self.w.put_share_code()                                        # 버튼이 꺼져 있어도 안쪽에서 한 번 더 막는다
+
     def test_content_translation_is_not_on_screen(self):
         # 사용자가 원한 것은 이름 번역이라 '번역' 칸·[번역…] 버튼은 화면에서 뺐다(2026-11-29)
         headers = [self.w.table.horizontalHeaderItem(c).text() for c in range(self.w.table.columnCount())]

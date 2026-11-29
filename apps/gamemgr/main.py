@@ -72,7 +72,8 @@ def main(argv=None) -> int:
 
     app = QApplication(sys.argv[:1] + args)
     app.setApplicationName("게임관리")
-    app.setStyle("Fusion")
+    import theme
+    theme.apply(app)
 
     def hook(t, e, tb):
         # 창이 말없이 사라지면 원인을 볼 화면조차 없다(피파·국방에서 겪음). 기록하고 보여 준다
