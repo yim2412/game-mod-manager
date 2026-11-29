@@ -188,11 +188,13 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 
 사용자와 정한 다음 순서(2026-11-29): 두 게임 실측 끝 → **GitHub 공개 → 첫 릴리스 v0.1.0 → 번역(0.2.0)**.
 
-1. **GitHub 공개 저장소 — 사용자 확인 후.** `yim2412/game-mod-manager`(공개, MIT, 지금 기록 그대로). 만들기·푸시 직전에 한 번 더 묻는다.
-2. **첫 릴리스 v0.1.0 — 사용자 확인 후.** `release.py` 가 출력한 `gh release create` 명령을 사용자 확인을 받고 친다.
-3. **번역(0.2.0)**: 각자 키(Gemini 먼저 추천, OpenAI·Claude 도 고를 수 있게, DeepL 은 빼기로). 원본은 두고 번역 모드를 따로,
+공개(2026-11-29 16:52): https://github.com/yim2412/game-mod-manager · 첫 릴리스 v0.1.0(zip 42.5MB, 받은 파일 sha256 = 올린 파일).
+**릴리스 절차**: `release.py` → CHANGELOG 날짜 커밋·푸시 → `gh release create v<버전> dist/<zip> --target main --notes-file dist/release-notes.md`
+→ `gh release download` 로 받아 sha256 대조. 원격이 붙었으니 완결 단위마다 푸시한다.
+
+1. **번역(0.2.0)**: 각자 키(Gemini 먼저 추천, OpenAI·Claude 도 고를 수 있게, DeepL 은 빼기로). 원본은 두고 번역 모드를 따로,
    게임 기호 검사, 공식 용어집, 바뀐 문구만 다시. 설계를 먼저 보여 준다.
-4. 수정본을 처음 만들 때: 게임별 ID 바꾸기(어댑터가 끼어드는 자리)를 그때 만든다.
+2. 수정본을 처음 만들 때: 게임별 ID 바꾸기(어댑터가 끼어드는 자리)를 그때 만든다.
 
 ## 나중에 (필요가 생기면 도입)
 
