@@ -16,7 +16,7 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import adapters  # noqa: E402
-from core import adapter, backup, catalog, fork, journal, lock, paths, running, safeio  # noqa: E402
+from core import adapter, backup, catalog, fork, journal, lock, paths, running, safeio, share, steamugc  # noqa: E402
 from core.adapter import Mod  # noqa: E402
 
 
@@ -66,6 +66,8 @@ def human_error(e: BaseException) -> str:
         return f"쓴 결과를 다시 읽어 보니 달라서 원래대로 되돌렸습니다. 백업: {e.backup_dir}"
     if isinstance(e, sqlite3.OperationalError):
         return "설정 DB 를 다른 프로그램(게임·런처)이 쓰고 있어 기다리다 멈췄습니다. 그 프로그램을 끄고 다시 해 주세요."
+    if isinstance(e, (share.ShareError, steamugc.SteamError)):
+        return str(e)
     if isinstance(e, (running.GameRunning, lock.Locked, adapter.AdapterError, safeio.SafeIOError,
                       backup.BackupError, fork.ForkError, catalog.UnknownGame)):
         return str(e.args[0] if e.args else e)
@@ -136,6 +138,22 @@ class GameView:
 
     def running(self) -> list[str]:
         return self.ad.running()
+
+    # ---------- 공유 코드 ----------
+    def share_code(self) -> str:
+        """저장된 상태(체크만 하고 적용 안 한 것은 빼고)를 코드로."""
+        return share.encode(self.game.slug, self.mods)
+
+    def share_plan(self, text: str) -> share.Plan:
+        return share.plan(share.decode(text), self.game.slug, self.mods)
+
+    def apply_share(self, p: share.Plan) -> Path:
+        """코드대로 쓴다. write_state 를 지난다(expected = 불러올 때의 상태). 끝나면 다시 불러온다."""
+        if not p.changes():
+            raise adapter.AdapterError("바꿀 것이 없습니다.")
+        b = share.apply(self.ad, self.state, p)
+        self.load()
+        return b
 
 
 def backups_of(slug: str) -> list[dict]:

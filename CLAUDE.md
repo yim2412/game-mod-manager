@@ -41,6 +41,10 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tools/core/journal.py` | 작업 기록 `%APPDATA%\게임관리\log.jsonl`. core 함수 안에서 남긴다 |
 | `tools/core/running.py` | 게임 실행 여부 (`tasklist`, OEM 코드페이지) · `ensure_stopped` |
 | `tools/core/adapter.py` | 어댑터 틀 `GameAdapter` · `Mod` · `State`. `write_state(new, reason, expected=)` 순서 고정: 잠금 → 실행 중 거부 → 읽은 뒤 바뀌었으면 거부 → 상태 파일 있는지 → 백업 → 쓰기 → 재확인 → 실패면 상태 파일만 되돌림 → 기록 |
+| `tools/core/share.py` | **모드 공유 코드** `GMM1-<게임>.<본문>`: 만들기·읽기·계획(코드에 있는 것 켜기, 없는 것 끄기, 이 PC 에 없는 창작마당 번호)·`write_state` 로 적용. 항목 안 모드 일부만 켜졌으면 `번호/식별자` |
+| `tools/core/steamugc.py` | **창작마당 자동 구독**: 게임에 깔린 `steam_api64.dll`(입구 `SteamAPI_SteamUGC_vNNN` 있는 것) 을 따로 띄운 worker 프로세스에서 그 게임 appid 로 열어 구독·받기 대기. 배포판은 같은 exe 를 `--steam-worker` 로 |
+| `apps/gamemgr/share_ui.py` | 코드 넣기 창(코드 확인 → 없는 모드 받기 → 적용). 둘 다 작업 스레드, 도는 중엔 닫지 않음 |
+| `tests/test_share.py` · `test_steamugc.py` | 공유 코드(가짜 모드·가짜 DB 두 게임) · 구독(가짜 Steam·가짜 시계·진짜 worker 프로세스에 쓸 수 없는 dll) |
 | `tools/core/fork.py` | 수정본 복사(`FORK.json`)·**기준 원본 `dev/<slug>/.bases/<이름>/`**·junction 걸기/풀기·원본이 더 새로운지 |
 | `tests/test_scan.py` | 가짜 VDF·가짜 모드 폴더로 스캐너 검증 |
 | `tests/test_core.py` | 임시 폴더로 공통 틀·gm 명령 검증. 실제 `%APPDATA%`·게임을 건드리지 않는다 |
@@ -94,6 +98,9 @@ python tools/gm.py status rimworld   # 실행 여부·백업 대상 존재·백�
 python tools/gm.py log               # 최근 변경 기록(무엇을 언제 왜)
 python -m unittest discover -s tests
 python tools/gm.py mods civ6         # 모드 목록과 켜짐/꺼짐/미정. enable/disable 은 기본 미리 보기, --yes 로 실제
+python tools/gm.py share-export civ6 # 지금 켜진 모드 → 공유 코드 한 줄
+python tools/gm.py share-import civ6 <코드> [--yes] [--subscribe]   # 미리 보기 · 적용 · 없는 모드 구독
+python tools/gm.py subscribe civ6 <번호...> --yes                   # 창작마당 구독해 받기(Steam 계정에 남는다)
 python tools/gm.py names-export civ6 # 한국어 이름이 없는 모드 이름 → …\translations\civ6\_names.todo.json (대화로 번역)
 python tools/gm.py names-import civ6 <이름.json>   # {모드 id: 한국어 이름} → 목록에 한국어로 보인다
 python tools/gm.py tr-list victoria3 # 번역이 필요한 모드(켜진 다른 한국어 번역 모드가 주는 키는 뺀 수)
@@ -207,6 +214,13 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
   그 전까지는 8월 16일 마지막 실행 뒤 JSON 이 갱신되지 않은 채였다. 어댑터가 DB 기준으로 JSON 을 쓰는 것이 런처와 같은 동작이다.
 - 게임 본체는 켜지 않았다(런처가 만든 JSON 이 게임이 읽는 파일 그 자체라 거기서 판단했다). 세이브는 건드리지 않았다.
 
+**창작마당 자동 구독 실측 (2026-11-29, 사용자 허락):** 배포판 exe 의 worker(`게임관리.exe --steam-worker 529340 <dll> <번호>`)로
+빅토리아 3 "Dense Market Details"(2881762225, 473KB) 를 구독 → **2.3초 만에 설치됨** → 바로 구독 해제(상태 5 → 4). 받은 폴더는 Steam 이 나중에 지운다.
+- 상태 값 흐름: 40(받기 대기+업데이트 필요) → 41(+구독) → 57(+받는 중, 크기 473,552) → 설치됨. `GetItemState` 의 1=구독·4=설치·8/16/32=바쁨.
+- dll: 문명 6 은 `Base\Binaries\Win64Steam` 의 것이 옛 판(입구 없음)이고 `LaunchPad` 의 것은 새 판(v016)이다. 빅토리아 3 `binaries` 는 v016.
+- worker 의 stderr 에 Steam 이 **계정 SteamID 를 찍는다** → 부모는 stderr 를 버린다(DEVNULL). 로그·커밋에 옮기지 않는다.
+- 측정 중에는 소스가 바뀌므로 실제 확인은 빌드해 둔 exe 로 했다(배포판 길 그대로).
+
 ## 다음 할 일 (살아 있는 계획은 여기 한 곳)
 
 사용자가 정한 순서: **문명 6 → 빅토리아 3** (2026-11-29). 방식: 읽기만 → 진짜 DB 복사본에 쓰기 → 백업 후 진짜 파일(사용자가 게임에서 확인).
@@ -252,6 +266,6 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 | 모드 활성 상태 읽기 (ModsConfig.xml·mods.json·modsettings.lua 등) | 그 게임의 정리를 실제로 시작할 때, 게임별로 |
 | 창작마당 이름·업데이트 조회 (Steam Web API) | 로컬 메타에 이름이 없는 항목이 관리에 걸릴 때. 키가 필요하고 캐시 우선 |
 | 수정본(`%APPDATA%\게임관리\dev`) 비공개 저장소 | 수정본이 생기고 그 이력을 남기고 싶을 때 |
-| 모드 프로필 (이름 붙인 묶음) | 한 게임에서 모드 조합을 바꿔 쓰는 일이 실제로 생길 때 |
+| 모드 프로필 (이름 붙인 묶음) | 한 게임에서 모드 조합을 바꿔 쓰는 일이 실제로 생길 때. 공유 코드(0.3.0)가 이미 묶음 하나를 글자로 담으니, 그때 코드에 이름을 붙여 저장하는 것으로 시작한다 |
 | 스캔 결과 비교 ("지난번 이후 업데이트된 모드") | 프로그램에 그 화면을 만들 때. 일반 모드는 Steam 이 이미 업데이트하고, 지난 스캔 보관은 언제 시작해도 손해가 없다 |
 | 3-way 합치기 | 수정본의 원본이 실제로 업데이트될 때. 기준 원본(`.bases`)은 이미 남기므로 그때 `git merge-file` 로 된다 |

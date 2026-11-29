@@ -255,6 +255,141 @@ class WindowSmoke(Civ6Base):
         self.w.show_about()
         self.assertIn("MIT", self.asked[-1])
 
+    # ---------- 공유 코드 ----------
+    def sender_code(self, extra_missing="777"):
+        """보내는 사람: ffff-ws2b 는 끄고, 이 PC 에 없는 창작마당 모드 하나를 켜 둔 상태."""
+        from core import share
+        from core.adapter import Mod
+        mods = [Mod(m.id, m.title, m.source, m.path, m.workshop_id, dict(m.extra)) for m in self.w.view.mods]
+        for m in mods:
+            if m.id == "ffff-ws2b":
+                m.extra["enabled"] = False
+        mods.append(Mod("zz-far", "멀리", "workshop", Path("x"), extra_missing, {"enabled": True}))
+        return share.encode(self.game.slug, mods)
+
+    def test_copy_share_code_to_clipboard(self):
+        from core import share
+        self.w.copy_code_btn.click()
+        code = QApplication.clipboard().text()
+        self.assertTrue(code.startswith(f"GMM1-{self.game.slug}."))
+        self.assertFalse(share.plan(share.decode(code), self.game.slug, self.w.view.mods).changes())   # 내 상태 그대로
+        self.assertIn("복사했습니다", self.w.statusBar().currentMessage())
+
+    def test_put_code_blocked_while_checks_pending(self):
+        self.assertTrue(self.w.put_code_btn.isEnabled())
+        self.click("dddd-ws2", True)
+        self.assertFalse(self.w.put_code_btn.isEnabled())                  # 적용 안 한 체크가 말없이 사라지지 않게
+        self.w._discard()
+        self.assertTrue(self.w.put_code_btn.isEnabled())
+
+    def test_share_dialog_get_missing_then_apply(self):
+        import share_ui
+        calls = []
+
+        def fake_subscribe(appid, ids, on_event):
+            calls.append((appid, list(ids)))
+            for w in ids:
+                on_event({"id": w, "event": "subscribed"})
+                on_event({"id": w, "event": "progress", "got": 5, "total": 10})
+            return {w: "installed" for w in ids}
+
+        d = share_ui.ShareDialog(self.w.view, {}, self.w, subscribe=fake_subscribe)
+        d.code.setPlainText("이거 넣어 봐 " + self.sender_code())
+        d.check()
+        self.assertIn("끄기 1개", d.summary.text())
+        self.assertIn("없는 모드 1개", d.summary.text())
+        self.assertEqual(d.get_btn.text(), "없는 모드 받기 (1개)")
+        self.assertTrue(d.apply_btn.isEnabled())
+        d.get_missing()
+        self.assertTrue(any("구독" in q for q in self.questions))         # 계정에 남는 일이라 먼저 묻는다
+        self.wait(lambda: not d.busy() and "받음 1개" in d.summary.text())
+        self.assertEqual(calls, [(self.game.appid, ["777"])])
+        self.assertIn("(받음)", " ".join(d.list.item(i).text() for i in range(d.list.count())))
+        d.apply()
+        self.wait(lambda: not d.busy() and d.applied is not None)
+        self.assertFalse({m.id: m.extra["enabled"] for m in self.w.view.ad.list_mods()}["ffff-ws2b"])
+        d.close()
+
+    def test_share_dialog_refuses_without_yes_and_on_bad_code(self):
+        import share_ui
+        d = share_ui.ShareDialog(self.w.view, {}, self.w, subscribe=lambda *a: self.fail("묻고 아니라면 구독하면 안 된다"))
+        d.code.setPlainText("아무 글")
+        d.check()
+        self.assertIn("찾지 못했습니다", d.summary.text())
+        self.assertFalse(d.apply_btn.isEnabled() or d.get_btn.isEnabled())
+        d.code.setPlainText(self.sender_code())
+        d.check()
+        self.answer = QMessageBox.StandardButton.No
+        d.get_missing()
+        self.assertFalse(d.busy())
+        before = group_rows(self.db, 1)
+        d.apply()
+        self.assertFalse(d.busy())
+        self.assertEqual(group_rows(self.db, 1), before)                   # 아니라고 하면 쓰지 않는다
+        d.close()
+
+    def test_share_dialog_steam_failure_offers_pages(self):
+        import share_ui
+        from core import steamugc
+        from PySide6.QtGui import QDesktopServices
+        opened = []
+
+        def fail(*a):
+            raise steamugc.SteamError("Steam 에 연결하지 못했습니다.")
+
+        d = share_ui.ShareDialog(self.w.view, {}, self.w, subscribe=fail)
+        d.code.setPlainText(self.sender_code())
+        d.check()
+        with Patch(QDesktopServices, "openUrl", staticmethod(lambda u: opened.append(u.toString()))):
+            d.get_missing()
+            self.wait(lambda: not d.busy() and "Steam 에 연결하지" in d.summary.text())
+        self.assertEqual(opened, ["https://steamcommunity.com/sharedfiles/filedetails/?id=777"])
+        d.close()
+
+    def test_share_dialog_texts_progress_and_partial_failure(self):
+        import threading
+        import share_ui
+        from core import share
+        gate = threading.Event()
+
+        def slow(appid, ids, on_event):
+            gate.wait(5)
+            return {w: "stalled" for w in ids}
+
+        d = share_ui.ShareDialog(self.w.view, {}, self.w, subscribe=slow)
+        d.code.setPlainText(share.encode(self.game.slug, self.w.view.mods))
+        d.check()
+        self.assertIn("이미 코드와 같습니다", d.summary.text())
+        self.assertFalse(d.apply_btn.isEnabled())
+        d.code.setPlainText(self.sender_code())
+        d.check()
+        self.assertIn("다시 [코드 확인]", d.summary.text())                 # 받은 뒤 할 일을 알려 준다
+        self.assertTrue(d.get_btn.isEnabled())
+        for ev, want in [({"id": "777", "event": "subscribed"}, "구독함"),
+                         ({"id": "777", "event": "progress", "got": 3, "total": 4}, "받는 중 75%"),
+                         ({"id": "777", "event": "progress", "got": 0, "total": 0}, "받는 중 75%"),   # 크기 모름은 그대로
+                         ({"id": "777", "event": "installed"}, "받음"),
+                         ({"id": "777", "event": "stalled"}, "못 받음")]:
+            d._on_event(ev)
+            self.assertEqual(d.got["777"], want)
+        self.assertIn("(못 받음)", d.list.item(d.list.count() - 1).text())
+        self.answer = QMessageBox.StandardButton.Yes
+        d.got.clear()
+        from PySide6.QtGui import QDesktopServices
+        opened = []
+        with Patch(QDesktopServices, "openUrl", staticmethod(lambda u: opened.append(u.toString()))):
+            d.show()
+            d.get_missing()
+            self.assertTrue(d.busy())
+            d.close()
+            self.assertTrue(d.isVisible())                                 # 받는 중에는 닫히지 않는다
+            self.assertFalse(d.close_btn.isEnabled())
+            gate.set()
+            self.wait(lambda: not d.busy() and "못 받음 1개" in d.summary.text())
+        self.assertIn("직접 구독", d.summary.text())
+        self.assertEqual(len(opened), 1)                                    # 못 받은 모드의 페이지를 연다
+        d.close()
+
     def test_content_translation_is_not_on_screen(self):
         # 사용자가 원한 것은 이름 번역이라 '번역' 칸·[번역…] 버튼은 화면에서 뺐다(2026-11-29)
         headers = [self.w.table.horizontalHeaderItem(c).text() for c in range(self.w.table.columnCount())]

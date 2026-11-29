@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor, QFont
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QSplitter, QTableWidget,
                                QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from model import GameView, backups_of, game_entries, human_error, recent_log
 from model import adapter, backup  # 같은 core 모듈(경로는 model 이 잡는다)
 import notice
+import share_ui
 import translate_ui
 import translation
 from translate import names
@@ -123,6 +124,14 @@ class MainWindow(QMainWindow):
         self.names_btn = QPushButton("이름 번역…")
         self.names_btn.setToolTip("목록의 모드 이름을 한국어로 번역합니다(설정 → 번역 서비스 의 키를 씁니다)")
         self.names_btn.clicked.connect(self.translate_names)
+        self.copy_code_btn = QPushButton("공유 코드 복사")
+        self.copy_code_btn.setToolTip("지금 켜진 모드 묶음을 코드로 복사합니다. 다른 사람이 [코드 넣기]로 똑같이 맞출 수 있습니다.")
+        self.copy_code_btn.clicked.connect(self.copy_share_code)
+        self.put_code_btn = QPushButton("코드 넣기…")
+        self.put_code_btn.setToolTip("받은 공유 코드대로 모드를 켜고 끕니다. 없는 모드는 받을 수 있습니다.")
+        self.put_code_btn.clicked.connect(self.put_share_code)
+        top.addWidget(self.copy_code_btn)
+        top.addWidget(self.put_code_btn)
         top.addWidget(self.names_btn)
         top.addWidget(self.reload_btn)
         v.addLayout(top)
@@ -269,6 +278,11 @@ class MainWindow(QMainWindow):
         self.discard_btn.setEnabled(dirty and not busy)
         self.reload_btn.setEnabled(not busy and self.entry is not None)
         self.names_btn.setEnabled(not busy and self.view is not None)
+        self.copy_code_btn.setEnabled(not busy and self.view is not None)
+        # 체크만 하고 적용 안 한 것이 있으면 코드 넣기를 막는다(적용 뒤 다시 불러오며 그 체크가 말없이 사라진다)
+        self.put_code_btn.setEnabled(not busy and self.view is not None and not dirty)
+        self.put_code_btn.setToolTip("먼저 바꾼 것을 적용하거나 되돌려 주세요." if dirty else
+                                     "받은 공유 코드대로 모드를 켜고 끕니다. 없는 모드는 받을 수 있습니다.")
 
     # ---------- 이름 번역 ----------
     # 모드 '내용' 번역(번역 칸·[번역…])은 화면에서 뺐다(2026-11-29 사용자: 원한 것은 이름). 명령 gm.py tr-* 로는 남아 있다
@@ -287,6 +301,21 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "이름 번역", "번역할 모드 이름이 없습니다(이미 한국어이거나 번역해 두었습니다).")
             return
         translate_ui.TranslateDialog(job, self).exec()
+        self.reload()
+
+    # ---------- 공유 코드 ----------
+    def copy_share_code(self):
+        if self.view is None:
+            return
+        code = self.view.share_code()
+        QApplication.clipboard().setText(code)
+        self.statusBar().showMessage(f"공유 코드를 복사했습니다({len(code)}자). 메신저 등에 붙여 넣어 보내세요.")
+
+    def put_share_code(self):
+        if self.view is None or self.view.dirty():
+            return
+        dlg = share_ui.ShareDialog(self.view, self.names, self)
+        dlg.exec()
         self.reload()
 
     def _discard(self):

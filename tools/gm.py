@@ -203,6 +203,86 @@ def _toggle(a, on: bool):
     return 0
 
 
+def cmd_share_export(a):
+    from core import share
+    g = _game(a.slug)
+    print(share.encode(g.slug, adapters.get(g).list_mods()))
+    return 0
+
+
+def cmd_share_import(a):
+    from core import share
+    g = _game(a.slug)
+    ad = adapters.get(g)
+    text = Path(a.code).read_text(encoding="utf-8-sig") if Path(a.code).is_file() else a.code
+    try:
+        mods = ad.list_mods()
+        p = share.plan(share.decode(text), g.slug, mods)
+    except share.ShareError as e:
+        raise SystemExit(f"[FAIL] {e}")
+    for m in p.enable:
+        print(f"  켜기  {_label(m)}")
+    for m in p.disable:
+        print(f"  끄기  {_label(m)}")
+    for w in p.missing_workshop:
+        print(f"  없음  창작마당 {w}  {share.WORKSHOP_URL.format(w)}")
+    for x in p.missing_other:
+        print(f"  없음  {x}  (창작마당 모드가 아니라 받을 수 없다)")
+    print(f"[정보] 켜기 {len(p.enable)} · 끄기 {len(p.disable)} · 없는 모드 {len(p.missing_workshop) + len(p.missing_other)}")
+    if p.missing_workshop and a.subscribe:
+        if not a.yes:
+            print("[정보] 없는 모드를 구독하려면 --yes 도 주세요(Steam 계정에 구독이 남습니다)")
+        else:
+            _subscribe(g, p.missing_workshop)
+            print("[정보] 받은 모드는 게임(런처)을 한 번 켰다 끈 뒤 코드를 다시 넣어야 켤 수 있다")
+    if not p.changes():
+        print("[정보] 이 PC 에 있는 모드는 이미 코드와 같다")
+        return 0
+    if not a.yes:
+        print("[정보] 미리 보기만 했다. 실제로 하려면 --yes (게임을 끈 상태에서)")
+        return 0
+    b = share.apply(ad, ad.read_state(), p)
+    print(f"[OK] 바꿨다. 바꾸기 전 백업: {b}")
+    if p.missing_workshop:
+        print("[정보] 없는 모드는 아직 켜지 않았다. 받은 뒤 게임(런처)을 한 번 켰다 끄고 코드를 다시 넣으세요")
+    return 0
+
+
+def _subscribe(g: catalog.Game, ids: list[str]) -> dict[str, str]:
+    from core import steamugc
+
+    def show(ev):
+        if ev.get("event") == "progress" and ev.get("total"):
+            print(f"  받는 중 {ev['id']}  {ev['got'] * 100 // ev['total']}%", flush=True)
+        elif ev.get("event") in ("subscribed", steamugc.DONE, steamugc.STALLED, steamugc.TIMEOUT):
+            print(f"  {ev['event']:10} {ev['id']}", flush=True)
+
+    try:
+        out = steamugc.subscribe(g.appid, ids, show)
+    except steamugc.SteamError as e:
+        raise SystemExit(f"[FAIL] {e}")
+    ok = [i for i, s in out.items() if s == steamugc.DONE]
+    bad = {i: s for i, s in out.items() if s != steamugc.DONE}
+    print(f"[{'OK' if not bad else 'FAIL'}] 받음 {len(ok)} · 못 받음 {len(bad)}" +
+          "".join(f"\n  {i} {s}  {share_url(i)}" for i, s in bad.items()))
+    return out
+
+
+def share_url(wid: str) -> str:
+    from core import share
+    return share.WORKSHOP_URL.format(wid)
+
+
+def cmd_subscribe(a):
+    g = _game(a.slug)
+    print("구독할 창작마당 항목: " + ", ".join(a.ids))
+    if not a.yes:
+        print("[정보] 미리 보기만 했다. 실제로 구독하려면 --yes (Steam 계정에 구독이 남는다)")
+        return 0
+    out = _subscribe(g, a.ids)
+    return 0 if all(s == "installed" for s in out.values()) else 1
+
+
 def cmd_enable(a):
     return _toggle(a, True)
 
@@ -346,6 +426,12 @@ def main(argv=None) -> int:
     s.add_argument("--offset", type=int, default=0); s.add_argument("--out"); s.add_argument("--redo", action="store_true")
     s.set_defaults(f=cmd_tr_export)
     s = sub.add_parser("tr-import"); s.add_argument("slug"); s.add_argument("id"); s.add_argument("answers"); s.set_defaults(f=cmd_tr_import)
+    s = sub.add_parser("share-export"); s.add_argument("slug"); s.set_defaults(f=cmd_share_export)
+    s = sub.add_parser("share-import"); s.add_argument("slug"); s.add_argument("code", help="공유 코드 또는 코드가 든 파일")
+    s.add_argument("--yes", action="store_true"); s.add_argument("--subscribe", action="store_true", help="없는 모드를 구독해 받는다")
+    s.set_defaults(f=cmd_share_import)
+    s = sub.add_parser("subscribe"); s.add_argument("slug"); s.add_argument("ids", nargs="+", help="창작마당 번호")
+    s.add_argument("--yes", action="store_true"); s.set_defaults(f=cmd_subscribe)
     s = sub.add_parser("names-export"); s.add_argument("slug"); s.add_argument("--out"); s.set_defaults(f=cmd_names_export)
     s = sub.add_parser("names-import"); s.add_argument("slug"); s.add_argument("answers"); s.set_defaults(f=cmd_names_import)
     a = p.parse_args(argv)

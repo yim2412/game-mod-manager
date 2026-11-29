@@ -61,6 +61,10 @@ def main(argv=None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) == 2 and args[0] == "--smoke":
         return smoke(Path(args[1]))
+    from core import steamugc
+    if args and args[0] == steamugc.WORKER_FLAG:
+        # 창작마당 자동 구독 worker(배포판은 같은 exe 를 이 표시로 다시 띄운다). 화면을 띄우지 않는다
+        return steamugc.worker_main(args[1:])
 
     from PySide6.QtWidgets import QApplication, QMessageBox
 
