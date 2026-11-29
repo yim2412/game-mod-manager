@@ -16,7 +16,7 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import adapters  # noqa: E402
-from core import adapter, backup, catalog, fork, journal, lock, paths, running, safeio, share, steamugc  # noqa: E402
+from core import adapter, backup, catalog, fork, journal, lock, paths, presets, running, safeio, share, steamugc  # noqa: E402
 from core.adapter import Mod  # noqa: E402
 
 
@@ -66,7 +66,7 @@ def human_error(e: BaseException) -> str:
         return f"쓴 결과를 다시 읽어 보니 달라서 원래대로 되돌렸습니다. 백업: {e.backup_dir}"
     if isinstance(e, sqlite3.OperationalError):
         return "설정 DB 를 다른 프로그램(게임·런처)이 쓰고 있어 기다리다 멈췄습니다. 그 프로그램을 끄고 다시 해 주세요."
-    if isinstance(e, (share.ShareError, steamugc.SteamError)):
+    if isinstance(e, (share.ShareError, steamugc.SteamError, presets.PresetError)):
         return str(e)
     if isinstance(e, (running.GameRunning, lock.Locked, adapter.AdapterError, safeio.SafeIOError,
                       backup.BackupError, fork.ForkError, catalog.UnknownGame)):

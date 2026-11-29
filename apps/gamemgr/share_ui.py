@@ -22,7 +22,8 @@ class SubscribeCall(Call):
 
 
 class ShareDialog(QDialog):
-    def __init__(self, view, names: dict | None = None, parent=None, *, subscribe=None):
+    def __init__(self, view, names: dict | None = None, parent=None, *, subscribe=None, code: str | None = None,
+                 title: str | None = None):
         super().__init__(parent)
         self.view, self.names = view, names or {}
         self._subscribe = subscribe or steamugc.subscribe
@@ -30,7 +31,7 @@ class ShareDialog(QDialog):
         self.call: Call | None = None
         self.applied = None
         self.got: dict[str, str] = {}
-        self.setWindowTitle(f"공유 코드 넣기 · {view.game.slug}")
+        self.setWindowTitle(title or f"공유 코드 넣기 · {view.game.slug}")
         self.resize(640, 520)
         v = QVBoxLayout(self)
         v.addWidget(QLabel("다른 사람이 보낸 공유 코드를 붙여 넣으세요. 코드에 있는 모드를 켜고, 코드에 없는 모드는 끕니다."))
@@ -61,6 +62,9 @@ class ShareDialog(QDialog):
         row.addWidget(self.close_btn)
         v.addLayout(row)
         self._buttons()
+        if code:                       # 프리셋 적용: 코드를 채워 바로 확인까지(바뀔 것을 먼저 보여 준다)
+            self.code.setPlainText(code)
+            self.check()
 
     # ---------- 상태 ----------
     def busy(self) -> bool:

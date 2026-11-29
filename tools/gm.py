@@ -248,6 +248,47 @@ def cmd_share_import(a):
     return 0
 
 
+def cmd_preset_list(a):
+    from core import presets
+    g = _game(a.slug)
+    items = presets.load(g.slug)
+    for p in items:
+        print(f"  {p.name}  ·  모드 {p.count()}개  ·  {p.saved}")
+    print(f"[정보] 프리셋 {len(items)}개 ({presets.path(g.slug)})")
+    return 0
+
+
+def cmd_preset_save(a):
+    from core import presets, share
+    g = _game(a.slug)
+    code = a.code or share.encode(g.slug, adapters.get(g).list_mods())
+    try:
+        p = presets.save(g.slug, a.name, code)
+    except (presets.PresetError, share.ShareError) as e:
+        raise SystemExit(f"[FAIL] {e}")
+    print(f"[OK] 프리셋 저장: {p.name} (모드 {p.count()}개)")
+    return 0
+
+
+def cmd_preset_apply(a):
+    from core import presets
+    g = _game(a.slug)
+    p = presets.get(g.slug, a.name)
+    if p is None:
+        raise SystemExit(f"[FAIL] 그런 프리셋이 없다: {a.name}  (gm.py preset-list {g.slug})")
+    a.code = p.code
+    return cmd_share_import(a)       # 적용은 공유 코드와 같은 길
+
+
+def cmd_preset_delete(a):
+    from core import presets
+    g = _game(a.slug)
+    if not presets.delete(g.slug, a.name):
+        raise SystemExit(f"[FAIL] 그런 프리셋이 없다: {a.name}")
+    print(f"[OK] 프리셋 지움: {a.name}")
+    return 0
+
+
 def _subscribe(g: catalog.Game, ids: list[str]) -> dict[str, str]:
     from core import steamugc
 
@@ -430,6 +471,12 @@ def main(argv=None) -> int:
     s = sub.add_parser("share-import"); s.add_argument("slug"); s.add_argument("code", help="공유 코드 또는 코드가 든 파일")
     s.add_argument("--yes", action="store_true"); s.add_argument("--subscribe", action="store_true", help="없는 모드를 구독해 받는다")
     s.set_defaults(f=cmd_share_import)
+    s = sub.add_parser("preset-list"); s.add_argument("slug"); s.set_defaults(f=cmd_preset_list)
+    s = sub.add_parser("preset-save"); s.add_argument("slug"); s.add_argument("name")
+    s.add_argument("--code", help="이 코드로 저장(없으면 지금 상태)"); s.set_defaults(f=cmd_preset_save)
+    s = sub.add_parser("preset-apply"); s.add_argument("slug"); s.add_argument("name")
+    s.add_argument("--yes", action="store_true"); s.add_argument("--subscribe", action="store_true"); s.set_defaults(f=cmd_preset_apply)
+    s = sub.add_parser("preset-delete"); s.add_argument("slug"); s.add_argument("name"); s.set_defaults(f=cmd_preset_delete)
     s = sub.add_parser("subscribe"); s.add_argument("slug"); s.add_argument("ids", nargs="+", help="창작마당 번호")
     s.add_argument("--yes", action="store_true"); s.set_defaults(f=cmd_subscribe)
     s = sub.add_parser("names-export"); s.add_argument("slug"); s.add_argument("--out"); s.set_defaults(f=cmd_names_export)

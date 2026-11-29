@@ -55,6 +55,7 @@ OFF_BG = "#3f2329"      # 끌 줄(적용 전)
 TEAL = "#2dd4bf"
 VIOLET = "#a78bfa"
 AMBER = "#fbbf24"
+PINK = "#f472b6"
 
 # 게임마다 고유 색(왼쪽 목록 점·제목). 없는 게임은 ACCENT
 GAME_COLORS = {"civ6": "#e6b450", "victoria3": "#e85d75", "rimworld": "#9ccc65", "project-zomboid": "#ef5350",
@@ -122,7 +123,8 @@ QPushButton:disabled {{ color: {TEXT_OFF}; background: {PANEL}; }}
 QPushButton#teal {{ color: {TEAL}; border: 1px solid {TEAL}; }}
 QPushButton#violet {{ color: {VIOLET}; border: 1px solid {VIOLET}; }}
 QPushButton#amber {{ color: {AMBER}; border: 1px solid {AMBER}; }}
-QPushButton#teal:disabled, QPushButton#violet:disabled, QPushButton#amber:disabled {{ color: {TEXT_OFF}; border: 1px solid {BORDER}; }}
+QPushButton#pink {{ color: {PINK}; border: 1px solid {PINK}; }}
+QPushButton#teal:disabled, QPushButton#violet:disabled, QPushButton#amber:disabled, QPushButton#pink:disabled {{ color: {TEXT_OFF}; border: 1px solid {BORDER}; }}
 QPushButton#primary {{ background: {ACCENT}; color: {ON_ACCENT}; border: none; }}
 QPushButton#primary:hover {{ background: {ACCENT_HOVER}; }}
 QPushButton#primary:disabled {{ background: {RAISED}; color: {TEXT_OFF}; }}

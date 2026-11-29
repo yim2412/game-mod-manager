@@ -33,6 +33,8 @@ GLOSSARY_MAX_WORDS = 4             # 용어로 칠 영어 길이(단어). 길면
 HANGUL_MIN_RATIO = 0.3             # 한국어 파일 글자 중 한글 비율이 이보다 낮으면 "이름만 한국어"(실측: 내용이 영어인 경우가 많다)
 TRANSLATIONS_DIR = "translations"  # 앱 데이터 아래 translations/<게임>/<모드>.json (번역 기억)
 GLOSSARY_DIR = "glossary"          # 앱 데이터 아래 glossary/<게임>.json (공식 한국어에서 뽑은 용어집 캐시)
+PRESETS_DIR = "presets"            # 앱 데이터 아래 presets/<게임>.json (이름 붙인 모드 묶음 = 공유 코드)
+PRESET_NAME_MAX = 40               # 프리셋 이름 글자 수 상한
 
 # 창작마당 자동 구독(steamugc) — 게임 폴더의 steam_api64.dll 을 빌려 쓴다
 STEAM_SUBSCRIBE_TIMEOUT_S = 1800   # 전체 상한. 큰 모드 여럿이면 오래 걸린다

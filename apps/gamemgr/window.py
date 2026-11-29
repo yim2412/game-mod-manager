@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHe
 from model import GameView, backups_of, game_entries, human_error, recent_log
 from model import adapter, backup  # 같은 core 모듈(경로는 model 이 잡는다)
 import notice
+import preset_ui
 import share_ui
 import theme
 import translate_ui
@@ -164,6 +165,11 @@ class MainWindow(QMainWindow):
         self.put_code_btn.setObjectName("violet")
         self.put_code_btn.setToolTip("받은 공유 코드대로 모드를 켜고 끕니다. 없는 모드는 받을 수 있습니다.")
         self.put_code_btn.clicked.connect(self.put_share_code)
+        self.preset_btn = QPushButton("프리셋…")
+        self.preset_btn.setObjectName("pink")
+        self.preset_btn.setToolTip("모드 묶음에 이름을 붙여 저장하고, 골라서 한 번에 적용합니다.")
+        self.preset_btn.clicked.connect(self.open_presets)
+        top.addWidget(self.preset_btn)
         top.addWidget(self.copy_code_btn)
         top.addWidget(self.put_code_btn)
         top.addWidget(self.names_btn)
@@ -325,6 +331,7 @@ class MainWindow(QMainWindow):
         self.reload_btn.setEnabled(not busy and self.entry is not None)
         self.names_btn.setEnabled(not busy and self.view is not None)
         self.copy_code_btn.setEnabled(not busy and self.view is not None)
+        self.preset_btn.setEnabled(not busy and self.view is not None)
         # 체크만 하고 적용 안 한 것이 있으면 코드 넣기를 막는다(적용 뒤 다시 불러오며 그 체크가 말없이 사라진다)
         self.put_code_btn.setEnabled(not busy and self.view is not None and not dirty)
         self.put_code_btn.setToolTip("먼저 바꾼 것을 적용하거나 되돌려 주세요." if dirty else
@@ -356,6 +363,14 @@ class MainWindow(QMainWindow):
         code = self.view.share_code()
         QApplication.clipboard().setText(code)
         self.statusBar().showMessage(f"공유 코드를 복사했습니다({len(code)}자). 메신저 등에 붙여 넣어 보내세요.")
+
+    def open_presets(self):
+        if self.view is None:
+            return
+        d = preset_ui.PresetDialog(self.view, self.names, self)
+        d.exec()
+        if d.applied:
+            self.reload()
 
     def put_share_code(self):
         if self.view is None or self.view.dirty():

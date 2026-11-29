@@ -45,6 +45,8 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tools/core/steamugc.py` | **창작마당 자동 구독**: 게임에 깔린 `steam_api64.dll`(입구 `SteamAPI_SteamUGC_vNNN` 있는 것) 을 따로 띄운 worker 프로세스에서 그 게임 appid 로 열어 구독·받기 대기. 배포판은 같은 exe 를 `--steam-worker` 로 |
 | `apps/gamemgr/theme.py` · `assets/` | **색·글꼴(맑은 고딕)·글씨 크기·모서리·여백은 여기에만**(어두운 테마). `apply(app)` 가 Fusion+팔레트+글꼴+QSS. QSS 에 글꼴 지정 금지(피파 78 ③). 표 칸 여백은 QSS `::item` 이 아니라 칸 너비로 — `::item` 규칙이 있으면 줄마다 준 배경(바꾼 줄 강조)이 안 보였다(실측). 그림은 `asset()`(배포판 `_MEIPASS/assets`) |
 | `tests/test_theme.py` | 색 숫자가 테마 밖에 없는지(검사기 자체도 먼저 잰다) · QSS 글꼴 없음 · 그림 파일과 spec 의 `assets` |
+| `tools/core/presets.py` · `apps/gamemgr/preset_ui.py` | **프리셋** = 이름 + 공유 코드 + 저장 시각(`%APPDATA%\게임관리\presets\<게임>.json`, safeio). 적용은 코드 넣기 창을 프리셋 코드로 채워 연다(같은 안전장치). 깨진 파일은 덮어쓰기 전 `.json.broken` |
+| `tests/test_presets.py` | 저장·덮어쓰기·삭제·이름 규칙·다른 게임 코드·깨진 파일 (창은 `test_app_smoke`) |
 | `apps/gamemgr/share_ui.py` | 코드 넣기 창(코드 확인 → 없는 모드 받기 → 적용). 둘 다 작업 스레드, 도는 중엔 닫지 않음 |
 | `tests/test_share.py` · `test_steamugc.py` | 공유 코드(가짜 모드·가짜 DB 두 게임) · 구독(가짜 Steam·가짜 시계·진짜 worker 프로세스에 쓸 수 없는 dll) |
 | `tools/core/fork.py` | 수정본 복사(`FORK.json`)·**기준 원본 `dev/<slug>/.bases/<이름>/`**·junction 걸기/풀기·원본이 더 새로운지 |
@@ -102,6 +104,7 @@ python -m unittest discover -s tests
 python tools/gm.py mods civ6         # 모드 목록과 켜짐/꺼짐/미정. enable/disable 은 기본 미리 보기, --yes 로 실제
 python tools/gm.py share-export civ6 # 지금 켜진 모드 → 공유 코드 한 줄
 python tools/gm.py share-import civ6 <코드> [--yes] [--subscribe]   # 미리 보기 · 적용 · 없는 모드 구독
+python tools/gm.py preset-list civ6 · preset-save civ6 <이름> · preset-apply civ6 <이름> [--yes] · preset-delete civ6 <이름>
 python tools/gm.py subscribe civ6 <번호...> --yes                   # 창작마당 구독해 받기(Steam 계정에 남는다)
 python tools/gm.py names-export civ6 # 한국어 이름이 없는 모드 이름 → …\translations\civ6\_names.todo.json (대화로 번역)
 python tools/gm.py names-import civ6 <이름.json>   # {모드 id: 한국어 이름} → 목록에 한국어로 보인다
@@ -262,12 +265,11 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 | 항목 | 도입 조건 |
 |---|---|
 | 프로그램: 빅토리아 3 순서 바꾸기(끌어 옮기기) | 첫 판을 써 본 뒤 사용자가 원할 때. 어댑터는 이미 순서를 받는다(`State.active` 순서) |
-| 프로그램: 업데이트 알림·수정본 관리·프로필 화면 | 그 기능을 명령으로 실제로 쓰기 시작한 뒤 |
+| 프로그램: 업데이트 알림·수정본 관리 화면 | 그 기능을 명령으로 실제로 쓰기 시작한 뒤 (프로필 화면은 프리셋으로 만들었다, 0.4.0) |
 | 업데이트 알림(새 릴리스 확인) | 두 번째 릴리스를 낼 때. 피파 `updatecheck.py` 참고 |
 | 설치 파일(Inno Setup) | zip 으로 받는 게 불편하다는 말이 나올 때. 피파 `.iss` 참고(BOM·AppId 고정) |
 | 모드 활성 상태 읽기 (ModsConfig.xml·mods.json·modsettings.lua 등) | 그 게임의 정리를 실제로 시작할 때, 게임별로 |
 | 창작마당 이름·업데이트 조회 (Steam Web API) | 로컬 메타에 이름이 없는 항목이 관리에 걸릴 때. 키가 필요하고 캐시 우선 |
 | 수정본(`%APPDATA%\게임관리\dev`) 비공개 저장소 | 수정본이 생기고 그 이력을 남기고 싶을 때 |
-| 모드 프로필 (이름 붙인 묶음) | 한 게임에서 모드 조합을 바꿔 쓰는 일이 실제로 생길 때. 공유 코드(0.3.0)가 이미 묶음 하나를 글자로 담으니, 그때 코드에 이름을 붙여 저장하는 것으로 시작한다 |
 | 스캔 결과 비교 ("지난번 이후 업데이트된 모드") | 프로그램에 그 화면을 만들 때. 일반 모드는 Steam 이 이미 업데이트하고, 지난 스캔 보관은 언제 시작해도 손해가 없다 |
 | 3-way 합치기 | 수정본의 원본이 실제로 업데이트될 때. 기준 원본(`.bases`)은 이미 남기므로 그때 `git merge-file` 로 된다 |

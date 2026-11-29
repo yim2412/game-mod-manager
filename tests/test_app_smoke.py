@@ -400,6 +400,97 @@ class WindowSmoke(Civ6Base):
         self.assertEqual(colors["실패: 막힘"], theme.BAD)
         self.assertNotEqual(colors["성공"], theme.BAD)
 
+    # ---------- 프리셋 ----------
+    def test_preset_dialog_save_copy_apply_delete(self):
+        import preset_ui
+        from core import presets
+        from PySide6.QtWidgets import QInputDialog
+        opened = []
+
+        class FakeShare:
+            def __init__(s, view, names, parent, code=None, title=None):
+                opened.append((code, title))
+                s.applied = "백업"
+
+            def exec(s):
+                return 0
+
+        d = preset_ui.PresetDialog(self.w.view, {}, self.w, share_dialog=FakeShare)
+        self.assertIn("저장한 프리셋이 없습니다", d.status.text())
+        self.assertFalse(d.apply_btn.isEnabled())
+        with Patch(QInputDialog, "getText", staticmethod(lambda *a, **k: ("내 구성", True))):
+            d.save_current()
+        self.assertEqual(d.table.rowCount(), 1)
+        self.assertEqual(d.table.item(0, 0).text(), "내 구성")
+        self.assertTrue(d.apply_btn.isEnabled())                            # 저장한 것이 골라져 있다
+        saved = presets.get(self.game.slug, "내 구성").code
+        self.assertEqual(saved, self.w.view.share_code())
+        QApplication.clipboard().setText("이전 내용")                     # 같은 코드가 남아 있으면 복사를 안 해도 통과한다
+        d.copy_code()
+        self.assertEqual(QApplication.clipboard().text(), saved)
+        self.assertIn("복사했습니다", d.status.text())
+        d.apply()
+        self.assertEqual(opened, [(saved, "프리셋 적용 · 내 구성")])         # 적용은 코드 넣기 창을 채워 연다
+        self.assertTrue(d.applied)
+        # 같은 이름으로 다시 저장: 묻고, 아니라면 그대로
+        self.answer = QMessageBox.StandardButton.No
+        with Patch(QInputDialog, "getText", staticmethod(lambda *a, **k: ("내 구성", True))), \
+                Patch(self.w.view, "share_code", lambda: self.sender_code()):
+            d.save_current()
+        self.assertTrue(any("덮어쓸까요" in q or "이미 있습니다" in q for q in self.questions))
+        self.assertEqual(presets.get(self.game.slug, "내 구성").code, saved)
+        d.delete()                                                          # 아니라고 하면 안 지운다
+        self.assertEqual(d.table.rowCount(), 1)
+        self.answer = QMessageBox.StandardButton.Yes
+        d.delete()
+        self.assertEqual(d.table.rowCount(), 0)
+        self.assertEqual(presets.load(self.game.slug), [])
+        d.close()
+
+    def test_preset_add_from_code_and_guards(self):
+        import preset_ui
+        from core import presets
+        from PySide6.QtWidgets import QInputDialog
+        d = preset_ui.PresetDialog(self.w.view, {}, self.w, share_dialog=lambda *a, **k: self.fail("열면 안 된다"))
+        for text, word in [("아무 글", "찾지 못했습니다"), (self.sender_code().replace(self.game.slug, "other-game"), "다른 게임")]:
+            with Patch(QInputDialog, "getMultiLineText", staticmethod(lambda *a, **k: (text, True))), \
+                    Patch(QInputDialog, "getText", staticmethod(lambda *a, **k: self.fail("거절할 코드에 이름을 묻는다"))):
+                d.add_from_code()
+            self.assertIn(word, d.status.text())
+        self.assertEqual(presets.load(self.game.slug), [])
+        with Patch(QInputDialog, "getMultiLineText", staticmethod(lambda *a, **k: (self.sender_code(), True))), \
+                Patch(QInputDialog, "getText", staticmethod(lambda *a, **k: ("친구 것", True))):
+            d.add_from_code()
+        self.assertEqual([p.name for p in presets.load(self.game.slug)], ["친구 것"])
+        with Patch(QInputDialog, "getText", staticmethod(lambda *a, **k: ("", True))):
+            d.save_current()
+        self.assertIn("이름을 적어", d.status.text())                       # 빈 이름은 사람 말로 거절
+        with Patch(QInputDialog, "getText", staticmethod(lambda *a, **k: ("취소함", False))):
+            d.save_current()
+        self.assertIsNone(presets.get(self.game.slug, "취소함"))
+        self.click("dddd-ws2", True)                                        # 체크만 하고 적용 안 함
+        d.table.selectRow(0)
+        d.apply()
+        self.assertIn("먼저 적용하거나 되돌려", d.status.text())
+        d.close()
+
+    def test_preset_button_reloads_only_after_apply(self):
+        import preset_ui
+        calls = []
+
+        class FakePreset:
+            def __init__(s, *a, **k):
+                s.applied = bool(calls)
+
+            def exec(s):
+                calls.append(1)
+
+        with Patch(preset_ui, "PresetDialog", FakePreset), Patch(self.w, "reload", lambda: calls.append("reload")):
+            self.w.preset_btn.click()
+            self.assertEqual(calls, [1])                                    # 적용 안 했으면 다시 불러오지 않는다
+            self.w.preset_btn.click()
+        self.assertEqual(calls, [1, 1, "reload"])
+
     def test_side_tables_show_full_time(self):
         # 옛 판은 "2026-11-29 …" 로 잘려 몇 시인지 안 보였다(테마 시안을 찍다 발견)
         journal.record("backup", "test-civ", reason="t")
