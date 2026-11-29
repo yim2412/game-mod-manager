@@ -241,6 +241,19 @@ class WindowSmoke(Civ6Base):
         self.w.close()
         self.assertFalse(self.w.isVisible())
 
+    def test_title_has_version_and_first_notice_once(self):
+        import notice
+        import version
+        self.assertIn(version.VERSION, self.w.windowTitle())
+        n = len(self.asked)
+        self.w.show_first_notice()
+        self.assertEqual(len(self.asked), n + 1)        # 처음에는 보여 준다
+        self.assertTrue(notice.seen())
+        self.w.show_first_notice()
+        self.assertEqual(len(self.asked), n + 1)        # 확인한 뒤에는 다시 안 뜬다
+        self.w.show_about()
+        self.assertIn("MIT", self.asked[-1])
+
     def test_verify_without_selection_does_nothing(self):
         self.w._verify()
         self.assertFalse(self.w.runner.busy())

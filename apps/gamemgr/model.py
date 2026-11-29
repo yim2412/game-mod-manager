@@ -53,7 +53,8 @@ def game_entries(cat: dict | None = None, names: dict[str, str] | None = None) -
             continue  # 항목 하나가 망가져도 목록 전체가 비면 안 된다
         sup = g.slug in adapters.REGISTRY
         inst = bool(g.config_files) and g.config_files[0].exists()
-        out.append(GameEntry(g, TITLES.get(g.slug) or names.get(appid) or g.slug, sup, inst))
+        # 이름: 한국어 표시 → catalog 의 name(배포판은 이것뿐) → 이 PC 스캔 결과 → slug
+        out.append(GameEntry(g, TITLES.get(g.slug) or g.raw.get("name") or names.get(appid) or g.slug, sup, inst))
     return sorted(out, key=lambda e: (not e.supported, not e.installed, e.title.lower()))
 
 

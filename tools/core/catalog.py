@@ -40,7 +40,12 @@ def game(key: str, cat: dict | None = None, ph: dict[str, str] | None = None) ->
     if appid is None:
         raise UnknownGame(f"catalog.json 에 없는 게임: {key}")
     e = games[appid]
-    ph = ph if ph is not None else paths.placeholders()
+    if ph is None:
+        ph = paths.placeholders()
+        lib = paths.steam_library_of(appid)
+        if lib is not None:
+            # {steam_common} 은 그 게임이 깔린 라이브러리 기준이다(첫 라이브러리가 아닐 수 있다)
+            ph = {**ph, "steam_common": str(lib / "steamapps" / "common")}
 
     def ex(name):
         return [paths.expand(t, ph) for t in e.get(name, [])]

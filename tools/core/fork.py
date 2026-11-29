@@ -30,7 +30,7 @@ def fork(slug: str, src: Path, workshop_id: str, title: str | None, origin_updat
     src = Path(src)
     if not src.is_dir():
         raise ForkError(f"원본 폴더가 없다: {src}")
-    root = (dev_root or paths.DEV_ROOT) / slug
+    root = (dev_root or paths.dev_root()) / slug
     dest = root / safe_name(name or title or workshop_id)
     base = root / settings.FORK_BASES / dest.name
     if dest.exists():
@@ -80,7 +80,7 @@ def read_meta(dev_dir: Path) -> dict:
 
 
 def list_forks(slug: str, dev_root: Path | None = None) -> list[Path]:
-    base = (dev_root or paths.DEV_ROOT) / slug
+    base = (dev_root or paths.dev_root()) / slug
     if not base.exists():
         return []
     return sorted(d for d in base.iterdir() if (d / settings.FORK_META).exists())

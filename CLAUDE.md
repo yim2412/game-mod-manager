@@ -1,7 +1,13 @@
 # 게임관리
 
-Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 폴더**를 Claude 가 관리·수정하는 작업 공간.
-일부 게임은 나중에 `apps/` 에 전용 관리 프로그램을 만든다.
+Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 폴더**를 Claude 가 관리·수정하는 작업 공간이자,
+모드를 켜고 끄는 프로그램(`apps/gamemgr`)의 저장소.
+
+**공개 저장소다(2026-11-29 사용자 결정: GitHub 공개 배포, MIT).** 남이 받아 쓰는 프로그램이라 전역 규칙 9번의
+"배포 전제" 조건이 충족됐다 — 버전·CHANGELOG·크래시 기록·라이선스 사본·릴리스 검사를 처음부터 둔다.
+- **남의 모드 파일(수정본)은 저장소에 넣지 않는다** → `%APPDATA%\게임관리\dev\`(`paths.dev_root()`). `.gitignore` 에 `dev/`.
+- 이 PC 의 사실(경로·설치 목록)은 이 문서와 커밋에 이미 공개돼 있다(피파와 같은 방식). 키·토큰·이메일은 절대 넣지 않는다.
+- 공개 저장소 만들기·푸시·릴리스는 밖으로 나가는 일 — 사용자가 그 순간 확인한다. `release.py` 는 명령을 **출력만** 한다.
 
 ## 최종 목표 (2026-11-29 사용자)
 
@@ -27,7 +33,7 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tools/scan_games.py` | Steam·Epic 매니페스트와 창작마당·로컬 모드 폴더·수정본을 읽어 `state/games.json` 생성. 읽기 전용 |
 | `tools/vdf.py` | Valve KeyValues(VDF/ACF) 파서 |
 | `tools/core/settings.py` | 조정할 상수(백업 보관 수 등)는 여기에만 |
-| `tools/core/paths.py` | 문서 폴더·Steam·앱 데이터(`%APPDATA%\게임관리`, 테스트는 `GAMEMGR_HOME`) |
+| `tools/core/paths.py` | 문서 폴더·Steam 라이브러리(게임별 `steam_library_of`)·앱 데이터(`%APPDATA%\게임관리`, 테스트는 `GAMEMGR_HOME`)·수정본 자리 `dev_root()`. exe 는 안의 catalog 를, `GAMEMGR_REPO` 가 있으면 저장소 것을 |
 | `tools/core/catalog.py` | catalog.json 을 `Game` 으로 (slug·appid 둘 다로 찾기) |
 | `tools/core/backup.py` | 백업 만들기·sha256 검증·복원·정리. 복원은 잠금 → 실행 중 거부 → 검증 → 복원 전 자동 백업. SQLite 는 백업 API 로. 링크는 따라가지 않는다 |
 | `tools/core/safeio.py` | **파일을 쓰는 곳은 전부 이걸 거친다.** 텍스트·일반 파일은 임시 파일 → `os.replace`, SQLite 는 `sqlite_tx`(트랜잭션)·`sqlite_snapshot`/`sqlite_restore`(백업 API) |
@@ -47,7 +53,10 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tests/test_encoding_lint.py` | `encoding` 없는 `open`·`read_text`·`subprocess(text=True)` 를 AST 로 찾아 실패시킨다 |
 | `state/` | 스캔 결과. **git 제외**(이 PC 의 경로·목록) |
 | `games/<slug>/` | 관리를 시작한 게임만: `README.md`(방식·기록·겪은 문제), 수정본 목록 |
-| `dev/<모드>/` | 직접 만들거나 고치는 모드 소스 |
+| `apps/gamemgr/version.py` | 버전·공개 주소·릴리스 첨부 이름(영문) — 한 곳에만 |
+| `apps/gamemgr/notice.py` | 이용 안내·오픈소스 고지(`THIRD_PARTY`)·라이선스 파일 목록·처음 실행 안내 1회 |
+| `tools/release.py` | 배포판: 빌드 → exe 스모크 → 라이선스 원문 확인 → 개인정보 검사(대조 먼저) → zip → `gh release` 명령 **출력만** |
+| `LICENSE` · `licenses/` · `CHANGELOG.md` | MIT · PySide6 용 LGPL/GPL 원문(휠에는 상용 안내문만 있다) · 바뀐 점(버전마다) |
 | `apps/gamemgr/model.py` | 프로그램의 화면 없는 논리: 고른 것·바뀔 것·적용(`write_state`)·오류 문구 표(`human_error`). **테스트는 여기를 잰다** |
 | `apps/gamemgr/window.py` | 창(모드·백업·기록 탭). 파일을 직접 쓰지 않는다 — `model`·`backup.restore` 만, 작업 스레드에서 |
 | `apps/gamemgr/workers.py` | 한 번에 하나만 도는 작업 스레드. 쓰는 중엔 창을 닫지 않고 끝날 때까지 기다린다 |
@@ -67,6 +76,7 @@ python tools/gm.py mods civ6         # 모드 목록과 켜짐/꺼짐/미정. en
 .venv\Scripts\python.exe tools\build_app.py       # exe 빌드 → exe 스모크 → 바탕화면 바로가기. 프로그램을 고치면 매번
 node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로그램 창 테스트가 붙은 뒤 전체 약 30분(2026-11-29 14:12~14:42).
                                      # 고친 파일만 재려면 --files "apps/gamemgr/window.py,apps/gamemgr/model.py" (38개 약 9분, 35개 잡힘)
+                                     # 공개 준비 파일(release.py·notice.py·paths.py·catalog.py) 24개 중 23개, 약 3분. 남은 release.py:39 는 동치
                                      # 창 쪽 못 잡는 3개(window.py 가운데 정렬·실패 줄 색·view 없을 때 되돌리기)는 모양뿐·동치라 둔다
                                      # 창 쪽 "시간 초과" 는 불러오기를 막는 변이에서 테스트가 10초씩 기다린 것 — 코드 무한 루프가 아니다
                                      # 몇 분을 넘기면 무한 루프 변이다 — 끝난 뒤 남은 python 이 없는지 본다(아래)
@@ -108,7 +118,8 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 모드 화면에서도 바꾸므로, 그러면 그 변경을 도구가 지운다. 모드 조합을 자주 바꾸게 되면 그때 **프로필**(이름 붙인
 묶음)만 저장소에 추가한다.
 
-**2. 수정본은 저장소 `dev/<slug>/<모드>/` 에 두고, 게임 로컬 모드 폴더에는 junction 을 건다.**
+**2. 수정본은 `%APPDATA%\게임관리\dev\<slug>\<모드>\` 에 두고, 게임 로컬 모드 폴더에는 junction 을 건다.**
+(처음엔 저장소 `dev/` 였다 — 저장소를 공개하기로 해 2026-11-29 밖으로 옮겼다. 그때 수정본은 0개였다.)
 - 창작마당 폴더(`steamapps/workshop/content/`) 안 파일은 **직접 고치지 않는다.** Steam 이 업데이트·검증 때 말없이 덮어쓴다.
 - 사본을 만들 때 원본 창작마당 ID·원본 업데이트 시각을 기록한다. 원본이 그 뒤 업데이트되면 스캐너가
   "수정본이 원본보다 오래됨" 을 알린다. 합치기는 자동으로 하지 않는다.
@@ -116,7 +127,7 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
   끄면 Steam 이 원본을 안 받아 **업데이트 감지가 불가능**했다(구현하다 발견). Steam 웹 API 조회 안은 외부 호출·캐시가
   새로 필요한데 얻는 것이 같아 기각.
 - 같은 ID 의 모드가 둘이면 충돌하는 게임(RimWorld `packageId` 등)은 **수정본 ID 를 바꾼다**(예: 끝에 `.fork`). 게임별로 어댑터가 맡는다.
-- **남의 모드 파일이 저장소에 들어간다 → 원격은 비공개로만.** 공개할 수 있는 것은 자작 모드뿐이다.
+- **남의 모드 파일은 공개 저장소에 들어가면 안 된다.** 수정본을 버전 관리하고 싶어지면 `%APPDATA%\게임관리\dev` 를 따로 비공개 저장소로.
 
 **3. 모드 상태를 바꿀 때는 설정 파일과 세이브를 함께 백업한다.** 모드를 빼거나 순서를 바꿔 세이브가 깨지면
 설정만 되돌려서는 복구되지 않는다. 위치는 `%APPDATA%\게임관리\backups\<slug>\<시각>\`, 게임마다 최근 몇 개만 남긴다.
@@ -180,10 +191,12 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 |---|---|
 | 프로그램: 빅토리아 3 순서 바꾸기(끌어 옮기기) | 첫 판을 써 본 뒤 사용자가 원할 때. 어댑터는 이미 순서를 받는다(`State.active` 순서) |
 | 프로그램: 업데이트 알림·수정본 관리·프로필 화면 | 그 기능을 명령으로 실제로 쓰기 시작한 뒤 |
-| 배포용 라이선스 사본(PySide6 LGPL) | exe 를 남에게 줄 때. 지금은 이 PC 에서만 쓴다(피파 `notice.py` 참고) |
+| 업데이트 알림(새 릴리스 확인) | 두 번째 릴리스를 낼 때. 피파 `updatecheck.py` 참고 |
+| 설치 파일(Inno Setup) | zip 으로 받는 게 불편하다는 말이 나올 때. 피파 `.iss` 참고(BOM·AppId 고정) |
+| 번역 기능(각자 키: Gemini·OpenAI·Claude 중 고름. **DeepL 은 넣지 않는다** — 사용자 2026-11-29) | 공개 준비가 끝난 뒤(사용자가 정한 순서). 어느 것을 먼저 넣을지는 그때 무료 조건을 확인하고 묻는다 |
 | 모드 활성 상태 읽기 (ModsConfig.xml·mods.json·modsettings.lua 등) | 그 게임의 정리를 실제로 시작할 때, 게임별로 |
 | 창작마당 이름·업데이트 조회 (Steam Web API) | 로컬 메타에 이름이 없는 항목이 관리에 걸릴 때. 키가 필요하고 캐시 우선 |
-| 원격 저장소 (**비공개로만**) | 다른 PC 에서 이어 하거나 백업이 필요할 때 |
+| 수정본(`%APPDATA%\게임관리\dev`) 비공개 저장소 | 수정본이 생기고 그 이력을 남기고 싶을 때 |
 | 모드 프로필 (이름 붙인 묶음) | 한 게임에서 모드 조합을 바꿔 쓰는 일이 실제로 생길 때 |
 | 스캔 결과 비교 ("지난번 이후 업데이트된 모드") | 프로그램에 그 화면을 만들 때. 일반 모드는 Steam 이 이미 업데이트하고, 지난 스캔 보관은 언제 시작해도 손해가 없다 |
 | 3-way 합치기 | 수정본의 원본이 실제로 업데이트될 때. 기준 원본(`.bases`)은 이미 남기므로 그때 `git merge-file` 로 된다 |

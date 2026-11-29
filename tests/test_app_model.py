@@ -97,10 +97,11 @@ class EntriesTest(Tmp):
             "289070": {"slug": "civ6", "exe": ["c.exe"], "config_files": [str(db)]},
             "529340": {"slug": "victoria3", "exe": ["v.exe"], "config_files": [str(self.root / "없음.sqlite")]},
             "2": {"slug": "aaa", "exe": ["a.exe"]},
+            "3": {"slug": "bbb", "name": "카탈로그 이름", "exe": ["b.exe"]},
         }}
-        es = model.game_entries(cat, names={"1": "Zed Game"})
-        self.assertEqual([e.game.slug for e in es], ["civ6", "victoria3", "aaa", "zzz"])
-        self.assertEqual([e.title for e in es], ["문명 6", "빅토리아 3", "aaa", "Zed Game"])
+        es = model.game_entries(cat, names={"1": "Zed Game", "3": "스캔 이름"})
+        self.assertEqual([e.game.slug for e in es], ["civ6", "victoria3", "aaa", "zzz", "bbb"])
+        self.assertEqual([e.title for e in es], ["문명 6", "빅토리아 3", "aaa", "Zed Game", "카탈로그 이름"])
         self.assertEqual([(e.supported, e.installed) for e in es[:3]], [(True, True), (True, False), (False, False)])
 
     def test_scanned_names_tolerates_missing_and_broken(self):

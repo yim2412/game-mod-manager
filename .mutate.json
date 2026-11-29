@@ -1,5 +1,5 @@
 {
   "test": "python -m unittest discover -s tests",
-  "files": ["tools/*.py", "tools/core/*.py", "tools/adapters/*.py", "apps/gamemgr/model.py", "apps/gamemgr/window.py"],
+  "files": ["tools/*.py", "tools/core/*.py", "tools/adapters/*.py", "apps/gamemgr/model.py", "apps/gamemgr/window.py", "apps/gamemgr/notice.py", "tools/release.py"],
   "preset": "if-py"
 }

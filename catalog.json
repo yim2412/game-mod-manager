@@ -15,6 +15,7 @@
   "games": {
     "108600": {
       "slug": "project-zomboid",
+      "name": "Project Zomboid",
       "meta": "zomboid",
       "exe": ["ProjectZomboid64.exe"],
       "local_mod_dirs": ["{userprofile}/Zomboid/mods", "{userprofile}/Zomboid/Workshop"],
@@ -24,6 +25,7 @@
     },
     "289070": {
       "slug": "civ6",
+      "name": "Sid Meier's Civilization VI",
       "meta": "civ6",
       "exe": ["CivilizationVI.exe", "CivilizationVI_DX12.exe"],
       "local_mod_dirs": ["{documents}/My Games/Sid Meier's Civilization VI/Mods"],
@@ -33,6 +35,7 @@
     },
     "294100": {
       "slug": "rimworld",
+      "name": "RimWorld",
       "meta": "rimworld",
       "exe": ["RimWorldWin64.exe"],
       "local_mod_dirs": ["{steam_common}/RimWorld/Mods"],
@@ -42,6 +45,7 @@
     },
     "322330": {
       "slug": "dont-starve-together",
+      "name": "Don't Starve Together",
       "meta": "klei_dst",
       "exe": ["dontstarve_steam_x64.exe", "dontstarve_steam.exe"],
       "local_mod_dirs": ["{steam_common}/Don't Starve Together/mods"],
@@ -51,6 +55,7 @@
     },
     "457140": {
       "slug": "oxygen-not-included",
+      "name": "Oxygen Not Included",
       "meta": "klei_oni",
       "exe": ["OxygenNotIncluded.exe"],
       "local_mod_dirs": ["{documents}/Klei/OxygenNotIncluded/mods/Local", "{documents}/Klei/OxygenNotIncluded/mods/Dev"],
@@ -61,6 +66,7 @@
     },
     "529340": {
       "slug": "victoria3",
+      "name": "Victoria 3",
       "meta": "paradox",
       "exe": ["victoria3.exe", "Paradox Launcher.exe", "dowser.exe"],
       "_exe_주의": "런처가 켜져 있으면 플레이셋 DB 를 덮어쓴다. Paradox Launcher.exe 는 {localappdata}/Programs/Paradox Interactive/launcher, dowser.exe 는 게임 폴더의 런처 실행기",
@@ -71,6 +77,7 @@
     },
     "262060": {
       "slug": "darkest-dungeon",
+      "name": "Darkest Dungeon®",
       "meta": "darkest",
       "exe": ["Darkest.exe"],
       "local_mod_dirs": ["{steam_common}/DarkestDungeon/mods"],
@@ -81,6 +88,7 @@
     },
     "431960": {
       "slug": "wallpaper-engine",
+      "name": "Wallpaper Engine",
       "meta": "wallpaper",
       "exe": ["wallpaper32.exe", "wallpaper64.exe"],
       "local_mod_dirs": [],
@@ -90,6 +98,7 @@
     },
     "4704690": {
       "slug": "meccha-chameleon",
+      "name": "MECCHA CHAMELEON",
       "meta": "pak",
       "exe": ["PenguinHotel-Win64-Shipping.exe", "PenguinHotel.exe"],
       "local_mod_dirs": [],

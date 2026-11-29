@@ -121,7 +121,7 @@ def cmd_fork(a):
 
 def cmd_link(a):
     g = _game(a.slug)
-    d = paths.DEV_ROOT / g.slug / a.name
+    d = paths.dev_root() / g.slug / a.name
     if not d.is_dir():  # 자작 모드는 FORK.json 이 없다
         raise SystemExit(f"[FAIL] dev 폴더가 없다: {d}")
     lnk = fork.link(d, _mod_dir(g), slug=g.slug)

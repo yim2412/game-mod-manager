@@ -22,7 +22,7 @@ class Tmp(unittest.TestCase):
         # 변이가 경로 분기를 뒤집으면 테스트가 진짜 %APPDATA% 에 백업·기록을 쓴다(2026-11-29 실제로 76줄·107개가 샜다).
         # 아무것도 쓰기 전에 멈춘다
         from core import journal, lock, paths
-        for p in (paths.app_home(), paths.backups_root(), journal.journal_path(), lock.lock_path("x")):
+        for p in (paths.app_home(), paths.backups_root(), journal.journal_path(), lock.lock_path("x"), paths.dev_root()):
             if not p.is_relative_to(self.root):
                 self.tearDown()
                 raise RuntimeError(f"테스트 경로가 임시 폴더 밖이다: {p}")
@@ -233,6 +233,61 @@ class CatalogTest(Tmp):
         self.assertEqual(catalog.no_mods(cat), {"9"})
         with self.assertRaises(catalog.UnknownGame):
             catalog.game("없음", cat, ph)
+
+    def make_steam(self, vdf_text):
+        steam = self.root / "Steam"
+        other = self.root / "D_SteamLibrary"
+        self.write(steam / "steamapps" / "libraryfolders.vdf", vdf_text.replace("OTHER", str(other).replace("\\", "\\\\")))
+        self.write(steam / "steamapps" / "appmanifest_1.acf", "x")
+        self.write(other / "steamapps" / "appmanifest_2.acf", "x")
+        return steam, other
+
+    def test_steam_library_per_game(self):
+        from core import paths
+        steam, other = self.make_steam('"libraryfolders" { "0" { "path" "OTHER" } }')
+        self.assertEqual(paths.steam_library_of("1", steam), steam)
+        self.assertEqual(paths.steam_library_of("2", steam), other)   # 둘째 드라이브에 깐 게임
+        self.assertIsNone(paths.steam_library_of("3", steam))
+        cat = {"games": {"2": {"slug": "g2", "exe": ["g.exe"], "local_mod_dirs": ["{steam_common}/G2/Mods"]}}}
+        orig = paths.steam_path
+        paths.steam_path = lambda: steam
+        try:
+            g = catalog.game("2", cat)
+        finally:
+            paths.steam_path = orig
+        self.assertEqual(g.local_mod_dirs, [other / "steamapps" / "common" / "G2" / "Mods"])
+
+    def test_frozen_exe_reads_own_catalog_unless_repo_given(self):
+        from core import paths, settings as st
+        meipass = self.root / "_internal"
+        self.write(meipass / "catalog.json", "{}")
+        repo = self.root / "repo"
+        self.write(repo / "catalog.json", "{}")
+        saved = (getattr(sys, "frozen", None), getattr(sys, "_MEIPASS", None), os.environ.get(st.REPO_ENV))
+        sys.frozen, sys._MEIPASS = True, str(meipass)
+        try:
+            os.environ.pop(st.REPO_ENV, None)
+            self.assertEqual(paths._repo_root(), meipass)              # 받은 사람: exe 안의 사본
+            os.environ[st.REPO_ENV] = str(repo)
+            self.assertEqual(paths._repo_root(), repo)                 # 개발: 저장소 것
+            os.environ[st.REPO_ENV] = str(self.root / "없는곳")
+            self.assertEqual(paths._repo_root(), meipass)              # 잘못 가리키면 사본으로
+        finally:
+            for name, v in (("frozen", saved[0]), ("_MEIPASS", saved[1])):
+                if v is None:
+                    delattr(sys, name)
+                else:
+                    setattr(sys, name, v)
+            if saved[2] is None:
+                os.environ.pop(st.REPO_ENV, None)
+            else:
+                os.environ[st.REPO_ENV] = saved[2]
+        self.assertEqual(paths._repo_root(), Path(paths.__file__).resolve().parents[2])
+
+    def test_broken_library_file_is_not_fatal(self):
+        from core import paths
+        steam, _ = self.make_steam('"libraryfolders" { "0" { "path" ')
+        self.assertIsNone(paths.steam_library_of("2", steam))  # 깨진 파일 때문에 예외로 죽지 않고 "모름"
 
     def test_real_catalog_expands(self):
         # 실제 catalog.json 의 모든 자리표시자가 풀리는지(오타 방지)

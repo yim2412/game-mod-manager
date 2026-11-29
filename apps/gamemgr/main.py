@@ -81,6 +81,7 @@ def main(argv=None) -> int:
     sys.excepthook = hook
     w = MainWindow()
     w.show()
+    w.show_first_notice()
     return app.exec()
 
 

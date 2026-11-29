@@ -2,6 +2,7 @@
 
 APP_NAME = "게임관리"
 HOME_ENV = "GAMEMGR_HOME"          # 설정되면 %APPDATA%\게임관리 대신 이 폴더를 쓴다(테스트용)
+REPO_ENV = "GAMEMGR_REPO"          # exe 가 저장소의 catalog.json 을 읽게 할 때(개발용). 배포판은 exe 안의 사본
 
 BACKUP_KEEP = 10                   # 게임마다 남길 백업 수. keep 표시한 백업은 세지 않는다
 BACKUP_STAMP = "%Y%m%d-%H%M%S"

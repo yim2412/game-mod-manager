@@ -20,7 +20,7 @@ from core import catalog as catalog_mod, fork, paths  # noqa: E402
 
 CATALOG = paths.CATALOG
 OUT = paths.STATE / "games.json"
-DEV_ROOT = paths.DEV_ROOT
+DEV_ROOT = None  # 테스트가 덮어쓴다. 없으면 paths.dev_root()
 steam_path = paths.steam_path  # 테스트가 바꿔 끼운다
 
 EPIC_MANIFESTS = Path(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests")
@@ -85,17 +85,7 @@ def mod_title(folder: Path, meta: str) -> str | None:
 
 # ---------- Steam ----------
 
-def steam_libraries(steam: Path) -> list[Path]:
-    libs = [steam]
-    f = steam / "steamapps" / "libraryfolders.vdf"
-    if f.exists():
-        data = vdf.load(f).get("libraryfolders", {})
-        for v in data.values():
-            if isinstance(v, dict) and v.get("path"):
-                p = Path(v["path"])
-                if p not in libs:
-                    libs.append(p)
-    return libs
+steam_libraries = paths.steam_libraries  # core 로 옮겼다(catalog 도 게임별 라이브러리를 찾는다). 예전 이름
 
 
 def workshop_items(lib: Path, appid: str, meta: str) -> list[dict]:
@@ -190,7 +180,7 @@ def local_mods(dirs: list[Path], meta: str) -> list[dict]:
 def forks_of(slug: str, workshop: list[dict]) -> list[dict]:
     current = {w["id"]: w.get("timeupdated") for w in workshop}
     out = []
-    for d in fork.list_forks(slug, DEV_ROOT):
+    for d in fork.list_forks(slug, DEV_ROOT or paths.dev_root()):
         try:
             m = fork.read_meta(d)
             wid = m.get("origin_workshop_id")
@@ -218,10 +208,11 @@ def scan() -> dict:
             continue
         meta = entry.get("meta", "")
         g["slug"] = entry.get("slug")
-        g["load_config"] = entry.get("load_config", "").format(**ph) if "{" in entry.get("load_config", "") else entry.get("load_config")
+        gph = {**ph, "steam_common": str(lib / "steamapps" / "common")} if lib is not None else ph
+        g["load_config"] = entry.get("load_config", "").format(**gph) if "{" in entry.get("load_config", "") else entry.get("load_config")
         if lib is not None:
             g["workshop"] = workshop_items(lib, appid, meta)
-        g["local_mods"] = local_mods([paths.expand(t, ph) for t in entry.get("local_mod_dirs", [])], meta)
+        g["local_mods"] = local_mods([paths.expand(t, gph) for t in entry.get("local_mod_dirs", [])], meta)
         g["forks"] = forks_of(g["slug"], g.get("workshop", []))
 
     return {

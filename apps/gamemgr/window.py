@@ -10,6 +10,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLab
 
 from model import GameView, backups_of, game_entries, human_error, recent_log
 from model import adapter, backup  # 같은 core 모듈(경로는 model 이 잡는다)
+import notice
+from version import VERSION
 from widgets import NoScrollComboBox
 from workers import Runner
 
@@ -34,7 +36,9 @@ def _item(text, align_center=False) -> QTableWidgetItem:
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("게임관리")
+        self.setWindowTitle(f"게임관리 {VERSION}")
+        help_menu = self.menuBar().addMenu("도움말")
+        help_menu.addAction("정보…", self.show_about)
         self.resize(1100, 720)
         self.runner = Runner(self)
         self.runner.busy_changed.connect(self._on_busy)
@@ -399,6 +403,26 @@ class MainWindow(QMainWindow):
     def _restored(self, r):
         QMessageBox.information(self, "되돌렸습니다", f"되돌렸습니다. 되돌리기 전 상태도 백업해 두었습니다:\n{r['pre_backup']}")
         self.reload()
+
+    # ---------- 안내 ----------
+    def show_about(self):
+        box = QMessageBox(self)
+        box.setWindowTitle("게임관리 정보")
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(notice.about_html())
+        box.exec()
+
+    def show_first_notice(self):
+        """처음 켰을 때 한 번만. 확인을 눌러야 다시 안 뜬다."""
+        if notice.seen():
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("게임관리를 처음 켜셨습니다")
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(notice.TERMS_HTML)
+        box.setStandardButtons(QMessageBox.StandardButton.Ok)
+        if box.exec() == QMessageBox.StandardButton.Ok:
+            notice.mark_seen()
 
     # ---------- 바쁨·닫기 ----------
     def _on_busy(self, busy: bool):

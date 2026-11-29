@@ -55,7 +55,8 @@ def build() -> bool:
 def smoke() -> bool:
     out = Path(tempfile.gettempdir()) / f"gamemgr_smoke_{os.getpid()}.txt"
     out.unlink(missing_ok=True)
-    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+    # 받은 사람 PC 처럼: 저장소 catalog 를 가리키는 개발용 변수를 빼고, exe 안의 사본을 읽는지 본다
+    env = {k: v for k, v in os.environ.items() if k != "GAMEMGR_REPO"} | {"QT_QPA_PLATFORM": "offscreen"}
     try:
         r = subprocess.run([str(EXE), "--smoke", str(out)], env=env, timeout=SMOKE_TIMEOUT_S)
     except subprocess.TimeoutExpired:
@@ -65,7 +66,10 @@ def smoke() -> bool:
     text = out.read_text(encoding="utf-8") if out.exists() else "(결과 파일 없음 — exe 가 시작하다 죽었다. %APPDATA%\\게임관리\\crash.log 확인)"
     out.unlink(missing_ok=True)
     print(text.rstrip())
-    ok = r.returncode == 0 and text.startswith("[OK]")
+    bundled = str(DIST / "_internal" / "catalog.json") in text
+    if not bundled:
+        print("[FAIL] exe 가 자기 안의 catalog.json 을 읽지 않았다(배포판은 저장소가 없다)")
+    ok = r.returncode == 0 and text.startswith("[OK]") and bundled
     print(f"[{'OK' if ok else 'FAIL'}] exe 스모크 (rc={r.returncode})")
     return ok
 
