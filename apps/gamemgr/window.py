@@ -1,0 +1,425 @@
+"""메인 창. 파일은 직접 쓰지 않는다 — model.GameView.apply / backup.restore 만 부르고, 둘 다 작업 스레드에서 돈다."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QBrush, QColor, QFont
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QSplitter, QTableWidget,
+                               QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+
+from model import GameView, backups_of, game_entries, human_error, recent_log
+from model import adapter, backup  # 같은 core 모듈(경로는 model 이 잡는다)
+from widgets import NoScrollComboBox
+from workers import Runner
+
+ROLE_ID = Qt.ItemDataRole.UserRole
+CHANGED_BG = QBrush(QColor(255, 244, 200))
+FILTERS = ["전체", "켜짐", "꺼짐", "미정", "주의 있음", "바꾼 것"]
+STATE_TEXT = {True: "켜짐", False: "꺼짐", None: "미정"}
+UNDECIDED_TIP = "미정: 게임 설정에 켜짐·꺼짐 기록이 아직 없는 모드입니다(새로 받은 모드 등). 체크하면 켭니다."
+ACTION_TEXT = {"write_state": "모드 변경", "backup": "백업", "restore": "되돌리기", "prune": "백업 정리",
+               "fork": "수정본 만들기", "link": "링크", "unlink": "링크 풀기"}
+
+
+def _item(text, align_center=False) -> QTableWidgetItem:
+    it = QTableWidgetItem("" if text is None else str(text))
+    it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEditable)
+    if align_center:
+        it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+    return it
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("게임관리")
+        self.resize(1100, 720)
+        self.runner = Runner(self)
+        self.runner.busy_changed.connect(self._on_busy)
+        self.view: GameView | None = None
+        self.entry = None
+        self._close_pending = False
+        self._filling = False
+
+        self.games = QListWidget()
+        self.games.currentItemChanged.connect(self._pick_game)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._mods_tab(), "모드")
+        self.tabs.addTab(self._backups_tab(), "백업")
+        self.tabs.addTab(self._log_tab(), "기록")
+        self.tabs.currentChanged.connect(lambda _i: self._refresh_side_tabs())
+
+        split = QSplitter()
+        split.addWidget(self.games)
+        split.addWidget(self.tabs)
+        split.setStretchFactor(1, 1)
+        split.setSizes([280, 820])
+        self.games.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.games.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.setCentralWidget(split)
+        self._fill_games()
+
+    # ---------- 게임 목록 ----------
+    def _fill_games(self):
+        self.games.clear()
+        try:
+            entries = game_entries()
+        except Exception as e:  # catalog.json 이 망가져도 창은 뜬다
+            self.statusBar().showMessage(human_error(e))
+            return
+        for e in entries:
+            label = e.title if e.supported else f"{e.title}  (아직 지원 안 함)"
+            if e.supported and not e.installed:
+                label = f"{e.title}  (설정 파일 없음)"
+            it = QListWidgetItem(label)
+            it.setData(ROLE_ID, e)
+            if not (e.supported and e.installed):
+                it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+            self.games.addItem(it)
+        if self.games.count() and self.games.item(0).flags() & Qt.ItemFlag.ItemIsEnabled:
+            self.games.setCurrentRow(0)
+
+    def _pick_game(self, cur, _prev):
+        if cur is None:
+            return
+        if self.view is not None and self.view.dirty():
+            ans = QMessageBox.question(self, "바꾼 것이 있습니다", "적용하지 않은 변경이 있습니다. 버리고 다른 게임으로 갈까요?")
+            if ans != QMessageBox.StandardButton.Yes:
+                self.games.blockSignals(True)
+                self.games.setCurrentItem(_prev)
+                self.games.blockSignals(False)
+                return
+        self.entry = cur.data(ROLE_ID)
+        self.reload()
+
+    # ---------- 모드 탭 ----------
+    def _mods_tab(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        top = QHBoxLayout()
+        self.title = QLabel("게임을 고르세요")
+        f = self.title.font()
+        f.setPointSize(f.pointSize() + 3)
+        f.setBold(True)
+        self.title.setFont(f)
+        self.run_label = QLabel("")
+        self.reload_btn = QPushButton("새로고침")
+        self.reload_btn.clicked.connect(self.reload)
+        top.addWidget(self.title)
+        top.addWidget(self.run_label)
+        top.addStretch(1)
+        top.addWidget(self.reload_btn)
+        v.addLayout(top)
+
+        bar = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("이름·창작마당 번호로 찾기")
+        self.search.textChanged.connect(lambda _t: self._fill_table())
+        self.filter = NoScrollComboBox()
+        self.filter.addItems(FILTERS)
+        self.filter.currentIndexChanged.connect(lambda _i: self._fill_table())
+        bar.addWidget(QLabel("찾기"))
+        bar.addWidget(self.search, 1)
+        bar.addWidget(QLabel("보기"))
+        bar.addWidget(self.filter)
+        v.addLayout(bar)
+
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["켜기", "순서", "이름", "출처", "창작마당", "바뀜 / 주의"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        h = self.table.horizontalHeader()
+        h.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        for col in (0, 1, 3, 4):
+            h.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        h.setSectionResizeMode(5, QHeaderView.ResizeMode.Interactive)
+        self.table.setColumnWidth(5, 280)
+        self.table.itemChanged.connect(self._on_check)
+        v.addWidget(self.table, 1)
+
+        bottom = QHBoxLayout()
+        self.pending_label = QLabel("")
+        self.discard_btn = QPushButton("되돌리기")
+        self.discard_btn.clicked.connect(self._discard)
+        self.apply_btn = QPushButton("적용")
+        self.apply_btn.clicked.connect(self._apply)
+        bottom.addWidget(self.pending_label, 1)
+        bottom.addWidget(self.discard_btn)
+        bottom.addWidget(self.apply_btn)
+        v.addLayout(bottom)
+        self._update_pending()
+        return w
+
+    def reload(self):
+        if self.entry is None or self.runner.busy():
+            return
+        if self.view is not None and self.view.dirty() and self.sender() is self.reload_btn:
+            ans = QMessageBox.question(self, "다시 불러오기", "적용하지 않은 변경이 사라집니다. 다시 불러올까요?")
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+        game = self.entry.game
+        self.title.setText(self.entry.title)
+        self.statusBar().showMessage("불러오는 중…")
+
+        def load():
+            v = GameView(game)
+            v.load()
+            return v, v.running()
+
+        self.runner.submit(load, done=self._loaded, failed=self._failed)
+
+    def _loaded(self, result):
+        self.view, on = result
+        self.run_label.setText(f"● 실행 중: {', '.join(on)}" if on else "● 꺼져 있음")
+        self.run_label.setStyleSheet("color: #c0392b;" if on else "color: #27ae60;")
+        self.table.setColumnHidden(1, not self.view.has_order)
+        self._fill_table()
+        self._refresh_side_tabs()
+        n = len(self.view.mods)
+        on_n = sum(1 for m in self.view.mods if m.extra.get("enabled"))
+        self.statusBar().showMessage(f"모드 {n}개 · 켜짐 {on_n}" + (" · 게임이 켜져 있어 적용할 수 없습니다" if on else ""))
+
+    def _visible(self, m) -> bool:
+        q = self.search.text().strip().lower()
+        if q and q not in (m.title or "").lower() and q != (m.workshop_id or "") and q not in m.id.lower():
+            return False
+        f = self.filter.currentText()
+        want, orig = self.view.want[m.id], m.extra.get("enabled")
+        return {"전체": True, "켜짐": want is True, "꺼짐": want is False, "미정": want is None,
+                "주의 있음": bool(m.extra.get("note")), "바꾼 것": want != orig}.get(f, True)
+
+    def _fill_table(self):
+        if self.view is None:
+            return
+        self._filling = True
+        self.table.setRowCount(0)
+        rows = [m for m in self.view.mods if self._visible(m)]
+        self.table.setRowCount(len(rows))
+        for r, m in enumerate(rows):
+            chk = _item("")
+            chk.setFlags(chk.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            chk.setData(ROLE_ID, m.id)
+            self.table.setItem(r, 0, chk)
+            pos = m.extra.get("position")
+            self.table.setItem(r, 1, _item("" if pos is None else pos + 1, True))
+            self.table.setItem(r, 2, _item(m.title or "(이름 없음)"))
+            self.table.setItem(r, 3, _item({"workshop": "창작마당", "official": "공식", "local": "로컬"}.get(m.source, m.source)))
+            self.table.setItem(r, 4, _item(m.workshop_id or ""))
+            self.table.setItem(r, 5, _item(""))
+            self._paint_row(r, m)
+        self._filling = False
+        self._update_pending()
+
+    def _paint_row(self, r, m):
+        want, orig = self.view.want[m.id], m.extra.get("enabled")
+        st = {True: Qt.CheckState.Checked, False: Qt.CheckState.Unchecked, None: Qt.CheckState.PartiallyChecked}[want]
+        self.table.item(r, 0).setCheckState(st)
+        self.table.item(r, 0).setToolTip(UNDECIDED_TIP if want is None else "")
+        note = m.extra.get("note") or ""
+        changed = want != orig
+        self.table.item(r, 5).setText((f"{STATE_TEXT[orig]} → {STATE_TEXT[want]}" if changed else "") +
+                                      ("  ⚠ " + note if note else ""))
+        self.table.item(r, 5).setToolTip(note)
+        bold = QFont(self.table.font())
+        bold.setBold(changed)
+        for c in range(6):
+            it = self.table.item(r, c)
+            it.setBackground(CHANGED_BG if changed else QBrush())
+            it.setFont(bold)
+
+    def _on_check(self, it: QTableWidgetItem):
+        if self._filling or it.column() != 0 or self.view is None:
+            return
+        mod_id = it.data(ROLE_ID)
+        self.view.set(mod_id, it.checkState() == Qt.CheckState.Checked)
+        m = next(x for x in self.view.mods if x.id == mod_id)
+        self._filling = True
+        self._paint_row(it.row(), m)   # 화면은 언제나 model 이 가진 값으로 그린다(미정을 끄면 다시 미정)
+        self._filling = False
+        self._update_pending()
+
+    def _update_pending(self):
+        dirty = self.view is not None and self.view.dirty()
+        if dirty:
+            on, off = self.view.pending()
+            self.pending_label.setText(f"바꿀 것: 켜기 {len(on)} · 끄기 {len(off)}  (적용을 눌러야 실제로 바뀝니다)")
+        else:
+            self.pending_label.setText("바꾼 것 없음")
+        busy = self.runner.busy()
+        self.apply_btn.setEnabled(dirty and not busy)
+        self.discard_btn.setEnabled(dirty and not busy)
+        self.reload_btn.setEnabled(not busy and self.entry is not None)
+
+    def _discard(self):
+        if self.view:
+            self.view.discard()
+            self._fill_table()
+
+    def _apply(self):
+        if not (self.view and self.view.dirty()):
+            return
+        on, off = self.view.pending()
+        lines = [f"켜기  {m.title or m.id}" for m in on] + [f"끄기  {m.title or m.id}" for m in off]
+        box = QMessageBox(self)
+        box.setWindowTitle("적용할까요?")
+        box.setText(f"{self.entry.title}: 켜기 {len(on)}개, 끄기 {len(off)}개를 바꿉니다.\n"
+                    "바꾸기 전에 설정과 세이브를 백업합니다. 게임(과 런처)은 꺼져 있어야 합니다.")
+        box.setDetailedText("\n".join(lines))
+        box.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
+        if box.exec() != QMessageBox.StandardButton.Ok:
+            return
+        self.statusBar().showMessage("적용하는 중… (백업 → 쓰기 → 확인)")
+        self.runner.submit(self.view.apply, done=self._applied, failed=self._apply_failed)
+
+    def _applied(self, b):
+        self._fill_table()
+        self._refresh_side_tabs()
+        self.statusBar().showMessage(f"적용했습니다. 바꾸기 전 백업: {b}")
+        QMessageBox.information(self, "적용했습니다", f"바꿨습니다.\n문제가 있으면 '백업' 탭에서 되돌릴 수 있습니다.\n\n백업: {b}")
+
+    def _apply_failed(self, e, tb):
+        self.statusBar().showMessage("적용하지 못했습니다")
+        self._refresh_side_tabs()
+        if isinstance(e, adapter.StaleState):
+            ans = QMessageBox.question(self, "다시 불러올까요?", human_error(e) + "\n\n지금 다시 불러올까요? (고른 것은 사라집니다)")
+            if ans == QMessageBox.StandardButton.Yes:
+                self.view.discard()
+                self.reload()
+            return
+        self._show_error("적용하지 못했습니다", e, tb)
+
+    def _failed(self, e, tb):
+        self.statusBar().showMessage("불러오지 못했습니다")
+        self._show_error("불러오지 못했습니다", e, tb)
+
+    def _show_error(self, title, e, tb):
+        box = QMessageBox(QMessageBox.Icon.Warning, title, human_error(e), parent=self)
+        box.setDetailedText(tb)
+        box.exec()
+
+    # ---------- 백업·기록 탭 ----------
+    def _backups_tab(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.addWidget(QLabel("모드를 바꿀 때마다 설정 파일과 세이브를 자동으로 백업합니다. 되돌리기 전에도 지금 상태를 한 번 더 백업합니다."))
+        self.btable = QTableWidget(0, 4)
+        self.btable.setHorizontalHeaderLabels(["만든 시각", "이유", "파일", "보존"])
+        self.btable.verticalHeader().setVisible(False)
+        self.btable.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.btable.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.btable.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        v.addWidget(self.btable, 1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.verify_btn = QPushButton("온전한지 확인")
+        self.verify_btn.clicked.connect(self._verify)
+        self.restore_btn = QPushButton("이 백업으로 되돌리기…")
+        self.restore_btn.clicked.connect(self._restore)
+        row.addWidget(self.verify_btn)
+        row.addWidget(self.restore_btn)
+        v.addLayout(row)
+        return w
+
+    def _log_tab(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        self.ltable = QTableWidget(0, 4)
+        self.ltable.setHorizontalHeaderLabels(["시각", "작업", "내용", "결과"])
+        self.ltable.verticalHeader().setVisible(False)
+        self.ltable.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        v.addWidget(self.ltable, 1)
+        return w
+
+    def _refresh_side_tabs(self):
+        if self.entry is None:
+            return
+        slug = self.entry.game.slug
+        try:
+            bs = backups_of(slug)
+            logs = recent_log(slug)
+        except Exception as e:
+            self.statusBar().showMessage(human_error(e))
+            return
+        self.btable.setRowCount(len(bs))
+        for r, b in enumerate(bs):
+            self.btable.setItem(r, 0, _item(b["created"]))
+            it = _item(b["reason"])
+            it.setData(ROLE_ID, b["dir"])
+            self.btable.setItem(r, 1, it)
+            self.btable.setItem(r, 2, _item(b["files"], True))
+            self.btable.setItem(r, 3, _item("보존" if b["keep"] else "", True))
+        self.ltable.setRowCount(len(logs))
+        for r, e in enumerate(logs):
+            self.ltable.setItem(r, 0, _item(e.get("at")))
+            self.ltable.setItem(r, 1, _item(ACTION_TEXT.get(e.get("action"), e.get("action"))))
+            self.ltable.setItem(r, 2, _item(e.get("reason") or e.get("title") or e.get("dir") or ""))
+            ok = e.get("ok", True)
+            res = _item("성공" if ok else "실패: " + str(e.get("error", "")))
+            if not ok:
+                res.setForeground(QBrush(QColor("#c0392b")))
+            self.ltable.setItem(r, 3, res)
+
+    def _picked_backup(self):
+        rows = self.btable.selectionModel().selectedRows()
+        if not rows:
+            QMessageBox.information(self, "백업을 고르세요", "목록에서 백업 하나를 고른 뒤 눌러 주세요.")
+            return None
+        return self.btable.item(rows[0].row(), 1).data(ROLE_ID)
+
+    def _verify(self):
+        d = self._picked_backup()
+        if d is None:
+            return
+        self.runner.submit(backup.verify, d, done=lambda probs: QMessageBox.information(
+            self, "확인 결과", "온전합니다." if not probs else "문제 {}건:\n".format(len(probs)) + "\n".join(probs[:10])),
+            failed=lambda e, tb: self._show_error("확인하지 못했습니다", e, tb))
+
+    def _restore(self):
+        d = self._picked_backup()
+        if d is None:
+            return
+        try:
+            plan = backup.restore(d)["plan"]  # 미리 보기 — manifest 만 읽는다
+        except Exception as e:
+            self._show_error("백업을 읽지 못했습니다", e, "")
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("되돌릴까요?")
+        box.setText("이 백업 시점으로 되돌립니다. 되돌리기 전에 지금 상태를 한 번 더 백업합니다.\n게임(과 런처)은 꺼져 있어야 합니다.")
+        box.setDetailedText("\n".join(f"{src}\n  → {what}" for src, what in plan))
+        box.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
+        if box.exec() != QMessageBox.StandardButton.Ok:
+            return
+        exe = self.entry.game.exe
+        self.statusBar().showMessage("되돌리는 중…")
+        self.runner.submit(lambda: backup.restore(d, yes=True, exe=exe), done=self._restored,
+                           failed=lambda e, tb: (self._refresh_side_tabs(), self._show_error("되돌리지 못했습니다", e, tb)))
+
+    def _restored(self, r):
+        QMessageBox.information(self, "되돌렸습니다", f"되돌렸습니다. 되돌리기 전 상태도 백업해 두었습니다:\n{r['pre_backup']}")
+        self.reload()
+
+    # ---------- 바쁨·닫기 ----------
+    def _on_busy(self, busy: bool):
+        self._update_pending()
+        self.verify_btn.setEnabled(not busy)
+        self.restore_btn.setEnabled(not busy)
+        self.games.setEnabled(not busy)
+        if not busy and self._close_pending:
+            self.close()
+
+    def closeEvent(self, e):
+        if self.runner.busy():
+            # 쓰는 도중에 끊지 않는다. 끝나면 닫는다
+            self._close_pending = True
+            self.statusBar().showMessage("작업이 끝나면 닫습니다…")
+            e.ignore()
+            return
+        if self.view is not None and self.view.dirty():
+            ans = QMessageBox.question(self, "닫을까요?", "적용하지 않은 변경이 있습니다. 버리고 닫을까요?")
+            if ans != QMessageBox.StandardButton.Yes:
+                e.ignore()
+                return
+        self.runner.wait()
+        e.accept()

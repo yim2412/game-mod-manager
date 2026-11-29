@@ -1,0 +1,154 @@
+"""화면 없는 논리. 창(window.py)은 이것만 부른다 — 판단·쓰기·백업은 core·어댑터에 있고, 여기는 '고른 것'을 들고 있다.
+
+체크박스를 바꿔도 파일은 안 바뀐다. apply() 를 불러야 write_state 를 지난다(expected = 불러올 때의 상태).
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parents[2] / "tools"
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+import adapters  # noqa: E402
+from core import adapter, backup, catalog, fork, journal, lock, paths, running, safeio  # noqa: E402
+from core.adapter import Mod  # noqa: E402
+
+
+@dataclass
+class GameEntry:
+    game: catalog.Game
+    title: str
+    supported: bool
+    installed: bool
+
+
+TITLES = {"civ6": "문명 6", "victoria3": "빅토리아 3"}
+
+
+def scanned_names(path: Path | None = None) -> dict[str, str]:
+    """스캔 결과(state/games.json)의 게임 이름. 없거나 망가져도 빈 것 — 이름이 없으면 slug 를 보여 줄 뿐이다."""
+    p = path or (paths.STATE / "games.json")
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return {str(g.get("appid")): g.get("name") for g in data.get("games", []) if g.get("appid") and g.get("name")}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def game_entries(cat: dict | None = None, names: dict[str, str] | None = None) -> list[GameEntry]:
+    """지원하는 게임을 먼저, 나머지는 회색으로 보여 주려고 함께 돌려준다."""
+    cat = cat if cat is not None else catalog.load()
+    names = names if names is not None else scanned_names()
+    out = []
+    for appid in cat.get("games", {}):
+        try:
+            g = catalog.game(appid, cat)
+        except (KeyError, ValueError):
+            continue  # 항목 하나가 망가져도 목록 전체가 비면 안 된다
+        sup = g.slug in adapters.REGISTRY
+        inst = bool(g.config_files) and g.config_files[0].exists()
+        out.append(GameEntry(g, TITLES.get(g.slug) or names.get(appid) or g.slug, sup, inst))
+    return sorted(out, key=lambda e: (not e.supported, not e.installed, e.title.lower()))
+
+
+def human_error(e: BaseException) -> str:
+    """사람이 읽는 말. 코드별 문구는 여기 한 곳."""
+    if isinstance(e, adapter.StaleState):
+        return "불러온 뒤 게임(또는 런처) 안에서 모드 설정이 바뀌었습니다. 덮어쓰지 않았습니다. 다시 불러와서 골라 주세요."
+    if isinstance(e, adapter.WriteMismatch):
+        return f"쓴 결과를 다시 읽어 보니 달라서 원래대로 되돌렸습니다. 백업: {e.backup_dir}"
+    if isinstance(e, sqlite3.OperationalError):
+        return "설정 DB 를 다른 프로그램(게임·런처)이 쓰고 있어 기다리다 멈췄습니다. 그 프로그램을 끄고 다시 해 주세요."
+    if isinstance(e, (running.GameRunning, lock.Locked, adapter.AdapterError, safeio.SafeIOError,
+                      backup.BackupError, fork.ForkError, catalog.UnknownGame)):
+        return str(e.args[0] if e.args else e)
+    if isinstance(e, PermissionError):
+        return f"파일에 접근할 수 없습니다(다른 프로그램이 잡고 있거나 권한이 없습니다): {e.filename or e}"
+    return f"예상하지 못한 오류입니다: {type(e).__name__}: {e}"
+
+
+class GameView:
+    """한 게임의 모드 목록과, 사용자가 체크로 바꾼 것."""
+
+    def __init__(self, game: catalog.Game):
+        self.game = game
+        self.ad = adapters.get(game)
+        self.mods: list[Mod] = []
+        self.state = None
+        self.want: dict[str, bool | None] = {}
+        self.has_order = False
+
+    def load(self) -> None:
+        self.mods = self.ad.list_mods()
+        self.state = self.ad.read_state()
+        self.want = {m.id: m.extra.get("enabled") for m in self.mods}
+        self.has_order = any(m.extra.get("position") is not None for m in self.mods)
+
+    def original(self, mod_id: str) -> bool | None:
+        return next(m.extra.get("enabled") for m in self.mods if m.id == mod_id)
+
+    def set(self, mod_id: str, on: bool) -> None:
+        if mod_id not in self.want:
+            raise KeyError(mod_id)
+        orig = self.original(mod_id)
+        # 미정(None)을 끄는 것은 바꿀 것이 없다 — 미정으로 되돌려 둔다
+        self.want[mod_id] = None if (orig is None and not on) else on
+
+    def discard(self) -> None:
+        self.want = {m.id: m.extra.get("enabled") for m in self.mods}
+
+    def pending(self) -> tuple[list[Mod], list[Mod]]:
+        on = [m for m in self.mods if self.want[m.id] is True and m.extra.get("enabled") is not True]
+        off = [m for m in self.mods if self.want[m.id] is False and m.extra.get("enabled") is True]
+        return on, off
+
+    def dirty(self) -> bool:
+        on, off = self.pending()
+        return bool(on or off)
+
+    def new_state(self):
+        on, off = self.pending()
+        return self.ad.with_changes(self.state, [m.id for m in on], [m.id for m in off])
+
+    def reason(self) -> str:
+        on, off = self.pending()
+        parts = []
+        if on:
+            parts.append("켜기: " + ", ".join(m.title or m.id for m in on))
+        if off:
+            parts.append("끄기: " + ", ".join(m.title or m.id for m in off))
+        return "프로그램 · " + " / ".join(parts)
+
+    def apply(self) -> Path:
+        """파일을 쓰는 유일한 길. 끝나면 다시 불러온다(쓴 결과를 화면이 그대로 보여 주게)."""
+        if not self.dirty():
+            raise adapter.AdapterError("바꿀 것이 없습니다.")
+        b = self.ad.write_state(self.new_state(), self.reason(), expected=self.state)
+        self.load()
+        return b
+
+    def running(self) -> list[str]:
+        return self.ad.running()
+
+
+def backups_of(slug: str) -> list[dict]:
+    out = []
+    for d in backup.list_backups(slug):
+        try:
+            m = backup.read_manifest(d)
+        except (OSError, ValueError) as e:
+            out.append({"dir": d, "created": "?", "reason": f"(manifest 를 못 읽음: {e})", "keep": False, "files": 0})
+            continue
+        out.append({"dir": d, "created": m.get("created", "?"), "reason": m.get("reason", ""), "keep": m.get("keep", False),
+                    "files": sum(len(i.get("files", [])) for i in m.get("items", []))})
+    return out
+
+
+def recent_log(slug: str | None, n: int = 200) -> list[dict]:
+    return journal.recent(slug, n)

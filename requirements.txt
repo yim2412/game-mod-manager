@@ -1,0 +1,5 @@
+# 정확한 버전으로 고정한다. 도구(tools/)는 표준 라이브러리만 쓰고, 이것은 프로그램(apps/gamemgr)과 빌드용이다.
+# 피파전적관리와 같은 PySide6 판을 쓴다(그쪽에서 실제로 exe 로 굴러간 판).
+PySide6-Essentials==6.11.2
+shiboken6==6.11.2
+pyinstaller==6.20.0       # 이 PC 의 python 3.14 에서 피파가 쓰는 판

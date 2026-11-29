@@ -123,12 +123,21 @@ def list_backups(slug: str) -> list[Path]:
     if not base.exists():
         return []
     ds = [d for d in base.iterdir() if (d / settings.MANIFEST).exists()]
-    return sorted(ds, key=lambda d: read_manifest(d).get("created_ts", 0), reverse=True)
+    return sorted(ds, key=lambda d: (_manifest_or_none(d) or {}).get("created_ts", 0), reverse=True)
+
+
+def _manifest_or_none(d: Path) -> dict | None:
+    # manifest 하나가 깨졌다고 목록 전체가 죽으면 안 된다. 깨진 것은 목록 끝에 남겨 보여 준다
+    try:
+        return read_manifest(d)
+    except (OSError, ValueError):
+        return None
 
 
 def prune(slug: str, keep_n: int = settings.BACKUP_KEEP) -> list[Path]:
     removed = []
-    normal = [d for d in list_backups(slug) if not read_manifest(d).get("keep")]
+    # 읽지 못하는 백업은 보존 표시인지 알 수 없으니 지우지 않는다
+    normal = [d for d in list_backups(slug) if (m := _manifest_or_none(d)) is not None and not m.get("keep")]
     for d in normal[keep_n:]:
         shutil.rmtree(d)
         removed.append(d)

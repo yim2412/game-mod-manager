@@ -6,9 +6,31 @@
 ## 요구사항
 
 - Windows
-- Python 3.10 이상 (표준 라이브러리만 씁니다)
+- Python 3.10 이상. `tools/`의 명령은 표준 라이브러리만 씁니다.
+- 프로그램(`apps/gamemgr`)은 PySide6를 씁니다. 버전은 `requirements.txt`에 고정해 두었습니다.
 
-## 실행
+## 프로그램
+
+바탕화면의 **게임관리** 아이콘으로 켭니다. 왼쪽에서 게임을 고르면 모드 목록이 나옵니다.
+체크박스로 켜고 끈 뒤 **적용**을 눌러야 실제로 바뀝니다. 적용하기 전에 바뀔 내용을 한 번 더 보여 줍니다.
+지금은 문명 6과 빅토리아 3을 지원합니다.
+
+- **백업** 탭: 바꿀 때마다 만든 백업이 있습니다. 고른 백업 시점으로 되돌릴 수 있습니다.
+- **기록** 탭: 언제 무엇을 바꿨는지 보여 줍니다.
+- 게임이나 런처가 켜져 있으면 적용하지 않고 이유를 알려 줍니다.
+
+처음 설치와 빌드는 이렇게 합니다.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe tools\build_app.py
+```
+
+`build_app.py`는 `dist\게임관리\`에 exe를 만들고, 그 exe를 화면 없이 한 번 켜서 목록을 읽는지 확인한 뒤
+바탕화면에 바로가기를 만듭니다. exe는 저장소 안에 있어야 저장소의 `catalog.json`을 읽습니다.
+
+## 명령으로 실행
 
 ```powershell
 python tools/scan_games.py

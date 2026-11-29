@@ -77,7 +77,12 @@ def cmd_backups(a):
         print("[정보] 백업 없음")
     ok = True
     for d in ds:
-        m = backup.read_manifest(d)
+        try:
+            m = backup.read_manifest(d)
+        except (OSError, ValueError) as e:
+            ok = False
+            print(f"[FAIL] {d.name}  manifest 를 못 읽음({e}). 이 백업으로는 되돌릴 수 없다")
+            continue
         probs = backup.verify(d)
         ok = ok and not probs
         mark = "[OK]  " if not probs else "[FAIL]"

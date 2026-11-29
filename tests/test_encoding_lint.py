@@ -83,7 +83,7 @@ class LintSelfTest(unittest.TestCase):
 
 class RepoTest(unittest.TestCase):
     def test_no_unencoded_text_io(self):
-        files = sorted(list((ROOT / "tools").rglob("*.py")) + list((ROOT / "tests").glob("*.py")))
+        files = sorted(list((ROOT / "tools").rglob("*.py")) + list((ROOT / "apps").rglob("*.py")) + list((ROOT / "tests").glob("*.py")))
         self.assertGreater(len(files), 10)  # 목록이 비면 문제도 0건이 된다
         found = []
         for f in files:

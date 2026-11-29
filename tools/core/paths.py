@@ -4,12 +4,22 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
 import winreg
 from pathlib import Path
 
 from . import settings
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+def _repo_root() -> Path:
+    if not getattr(sys, "frozen", False):
+        return Path(__file__).resolve().parents[2]
+    # exe 는 저장소의 dist/게임관리/ 에 있다. 저장소의 catalog.json 을 직접 읽어야 Claude 가 고친 것이 다시 빌드 없이 반영된다.
+    # 저장소를 못 찾으면(exe 만 옮겼을 때) 빌드 때 넣은 사본(_MEIPASS)을 쓴다
+    repo = Path(sys.executable).resolve().parents[2]
+    return repo if (repo / "catalog.json").exists() else Path(getattr(sys, "_MEIPASS", repo))
+
+
+REPO_ROOT = _repo_root()
 CATALOG = REPO_ROOT / "catalog.json"
 DEV_ROOT = REPO_ROOT / "dev"
 STATE = REPO_ROOT / "state"
