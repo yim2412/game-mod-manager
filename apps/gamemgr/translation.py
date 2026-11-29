@@ -2,32 +2,21 @@
 
 - statuses(): 모드마다 "번역 필요(영어)" · "새 문구 N개" · "번역됨" · "필요 없음" · "번역 모드".
 - Job: 모드 하나 번역. 미리 계산(summary) → run(번역기, 진행, 멈춤) → 번역된 만큼 번역 모드를 쓴다(멈춰도).
-- 게임마다 다른 것(문구 읽기·쓰기, 기호 규칙, 공식 용어집)은 GAMES 표 한 곳에서 고른다.
+- 게임마다 다른 것은 translate.games 표 한 곳(명령 gm.py tr-* 도 같은 표).
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 import model  # noqa: F401  (tools 경로)
-from core import catalog, paths
-from translate import civ6, engine, glossary, tokens, victoria3
+from core import catalog
+from translate import engine, games
+from translate.games import GAMES, GameText, loc_dir  # noqa: F401  (예전 이름으로 부르는 곳을 위해)
 from translate.memory import Memory
 
-
-@dataclass(frozen=True)
-class GameText:
-    module: object          # read_mod · to_translate · write_translation_mod · PREFIX
-    pattern: object         # 기호 규칙
-    load_glossary: object   # (slug, 공식 폴더, 원문 언어) → 용어집
-    is_mod_path: object     # Mod.path 가 읽을 수 있는 모드인지(빅토리아 3: 폴더, 문명 6: .modinfo 파일)
-
-
-GAMES = {
-    "victoria3": GameText(victoria3, tokens.PARADOX, glossary.load_paradox, lambda p: p.is_dir()),
-    "civ6": GameText(civ6, tokens.CIV6, glossary.load_civ6, lambda p: p.is_file() and p.suffix.lower() == ".modinfo"),
-}
 SUPPORTED = set(GAMES)
 LANG_KO = {"english": "영어", "simp_chinese": "중국어", "german": "독일어", "french": "프랑스어", "russian": "러시아어",
            "polish": "폴란드어", "turkish": "터키어", "spanish": "스페인어", "braz_por": "포르투갈어", "japanese": "일본어",
@@ -35,6 +24,7 @@ LANG_KO = {"english": "영어", "simp_chinese": "중국어", "german": "독일�
            "fr_FR": "프랑스어", "ru_RU": "러시아어", "es_ES": "스페인어", "it_IT": "이탈리아어", "pl_PL": "폴란드어",
            "pt_BR": "포르투갈어"}
 NEEDED, PARTIAL, DONE, NONE, SELF, NA, ERROR = "needed", "partial", "done", "none", "self", "n/a", "error"
+COVERED = "covered"   # 켜져 있는 다른 모드(창작마당 한국어 번역 모드)가 이미 번역해 준다
 TRANSLATABLE = {NEEDED, PARTIAL}
 
 
@@ -45,33 +35,48 @@ class ModTr:
     todo: int = 0
 
 
-def _gt(game: catalog.Game) -> GameText:
-    # 테스트가 다른 slug 로 같은 게임을 흉내 낼 수 있게, 모르는 slug 는 빅토리아 3 규칙
-    return GAMES.get(game.slug) or GAMES[game.raw.get("text_format", "victoria3")]
+def _is_own(gt, path: Path) -> bool:
+    return any(part.startswith(gt.module.PREFIX) for part in path.parts[-2:])
 
 
-def loc_dir(game: catalog.Game) -> Path | None:
-    """게임의 공식 번역 폴더(용어집 재료). 없으면 None — 용어집 없이도 번역은 된다."""
-    t = game.raw.get("localization_dir")
-    if not t:
-        return None
-    ph = paths.placeholders()
-    lib = paths.steam_library_of(game.appid)
-    if lib is not None:
-        ph = {**ph, "steam_common": str(lib / "steamapps" / "common")}
-    p = paths.expand(t, ph)
-    return p if p.is_dir() else None
+def covered_keys(game: catalog.Game, mods) -> dict[str, str]:
+    """켜져 있는 모드가 진짜 한국어로 주는 키 → 그 모드 이름.
+
+    실측(2026-11-29): 사용자는 창작마당 한국어 번역 모드('… 한국어 번역 모드')를 이미 켜 두고 있었고, 프로그램은 그 원본을
+    '번역 필요' 로 봤다 — 두 번 번역할 뻔했다. 우리가 만든 번역 모드는 빼야 원본이 '번역됨' 으로 보인다.
+    """
+    gt = games.for_game(game)
+    out: dict[str, str] = {}
+    for m in mods:
+        path = Path(m.path)
+        if (getattr(m, "extra", None) or {}).get("enabled") is not True or _is_own(gt, path) or not gt.is_mod_path(path):
+            continue
+        try:
+            for k in gt.module.korean_keys(path):
+                out.setdefault(k, m.title or path.name)
+        except Exception:   # 모드 하나가 깨져도 나머지는 센다
+            continue
+    return out
 
 
-def status_of(game: catalog.Game, mod) -> ModTr:
-    gt = _gt(game)
+def _todo(gt, mt, covered: dict[str, str] | None) -> dict:
+    todo = gt.module.to_translate(mt)
+    return {k: e for k, e in todo.items() if k not in covered} if covered else todo
+
+
+def status_of(game: catalog.Game, mod, covered: dict[str, str] | None = None) -> ModTr:
+    gt = games.for_game(game)
     path = Path(mod.path)
-    if any(part.startswith(gt.module.PREFIX) for part in path.parts[-2:]):
+    if _is_own(gt, path):
         return ModTr(SELF, "번역 모드")
     if not gt.is_mod_path(path):
         return ModTr(NA, "")
     mt = gt.module.read_mod(path, mod.title)
-    todo = gt.module.to_translate(mt)
+    whole = gt.module.to_translate(mt)
+    todo = _todo(gt, mt, covered)
+    if mt.src_lang and whole and not todo:
+        by = Counter(covered[k] for k in whole).most_common()   # 가장 많이 번역해 주는 모드 이름을 보인다
+        return ModTr(COVERED, f"번역 모드 있음({by[0][0]}{' 외' if len(by) > 1 else ''})")
     if not mt.src_lang or not todo:
         return ModTr(NONE, "필요 없음")
     mem = Memory(game.slug, mt.mod_key)
@@ -85,13 +90,14 @@ def status_of(game: catalog.Game, mod) -> ModTr:
     return ModTr(NEEDED, f"번역 필요({LANG_KO.get(mt.src_lang, mt.src_lang)})", len(plan.items))
 
 
-def statuses(game: catalog.Game, mods) -> dict[str, ModTr]:
+def statuses(game: catalog.Game, mods, covered: dict[str, str] | None = None) -> dict[str, ModTr]:
     if game.slug not in SUPPORTED:
         return {}
+    covered = covered_keys(game, mods) if covered is None else covered
     out = {}
     for m in mods:
         try:
-            out[m.id] = status_of(game, m)
+            out[m.id] = status_of(game, m, covered)
         except Exception as e:   # 모드 하나가 깨져도 목록 전체가 비면 안 된다
             out[m.id] = ModTr(ERROR, f"읽기 실패({type(e).__name__})")
     return out
@@ -107,12 +113,12 @@ class JobResult:
 
 
 class Job:
-    def __init__(self, game: catalog.Game, mod):
+    def __init__(self, game: catalog.Game, mod, covered: dict[str, str] | None = None):
         self.game = game
-        self.gt = _gt(game)
+        self.gt = games.for_game(game)
         self.title = mod.title or Path(mod.path).name
         self.mt = self.gt.module.read_mod(Path(mod.path), mod.title)
-        self.todo = self.gt.module.to_translate(self.mt)
+        self.todo = _todo(self.gt, self.mt, covered)   # 다른 번역 모드가 주는 키는 빼고
         self.memory = Memory(game.slug, self.mt.mod_key)
         self.plan = engine.make_plan(self.mt.src_lang, self.todo, self.memory, len(self.mt.korean_done), pattern=self.gt.pattern)
 
@@ -131,12 +137,15 @@ class Job:
             raise ValueError(f"{self.game.slug} 의 로컬 모드 폴더가 catalog.json 에 없다")
         return self.game.local_mod_dirs[0]
 
+    def write_mod(self) -> tuple[Path | None, int]:
+        """번역 기억에 있는 만큼 번역 모드를 쓴다(없으면 None)."""
+        done = engine.translated(self.todo, self.memory)
+        return (self.gt.module.write_translation_mod(self.mt, done, self.mods_root()) if done else None), len(done)
+
     def run(self, provider, progress=None, stop=None, sleep=None) -> JobResult:
-        d = loc_dir(self.game)
-        gl = self.gt.load_glossary(self.game.slug, d, self.mt.src_lang) if d and self.mt.src_lang else {}
+        gl = games.glossary_for(self.game, self.mt.src_lang)
         kw = {} if sleep is None else {"sleep": sleep}
         r = engine.run(self.plan, provider, self.memory, gl, progress=progress, stop=stop, **kw)
-        done = engine.translated(self.todo, self.memory)
         # 멈춰도 번역된 만큼은 쓴다 — 다음에 이어서 하면 덮어쓴다
-        out = self.gt.module.write_translation_mod(self.mt, done, self.mods_root()) if done else None
-        return JobResult(r.ok, r.failed, r.stopped, out, len(done))
+        out, total = self.write_mod()
+        return JobResult(r.ok, r.failed, r.stopped, out, total)

@@ -200,6 +200,11 @@ def read_mod(modinfo_path: Path, title: str | None = None) -> ModText:
                    korean_done=done, skipped_lines=skipped)
 
 
+def korean_keys(modinfo_path: Path) -> set[str]:
+    """이 모드가 진짜 한국어(ko_KR)로 주는 태그 — 한국어 번역 모드가 남의 문구를 번역해 주는 경우를 찾으려고."""
+    return set(read_mod(Path(modinfo_path)).korean_done)
+
+
 def to_translate(mt: ModText) -> dict:
     return {k: e for k, e in mt.entries.items() if k not in mt.korean_done}
 

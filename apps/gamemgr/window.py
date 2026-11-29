@@ -48,6 +48,7 @@ class MainWindow(QMainWindow):
         self.runner.busy_changed.connect(self._on_busy)
         self.view: GameView | None = None
         self.tr: dict = {}          # 모드 id → translation.ModTr (번역을 지원하는 게임만)
+        self.covered: dict = {}     # 켜진 다른 번역 모드가 이미 주는 키 → 모드 이름
         self.entry = None
         self._close_pending = False
         self._filling = False
@@ -180,12 +181,13 @@ class MainWindow(QMainWindow):
         def load():
             v = GameView(game)
             v.load()
-            return v, v.running(), translation.statuses(game, v.mods)
+            cov = translation.covered_keys(game, v.mods) if game.slug in translation.SUPPORTED else {}
+            return v, v.running(), translation.statuses(game, v.mods, cov), cov
 
         self.runner.submit(load, done=self._loaded, failed=self._failed)
 
     def _loaded(self, result):
-        self.view, on, self.tr = result
+        self.view, on, self.tr, self.covered = result
         self.run_label.setText(f"● 실행 중: {', '.join(on)}" if on else "● 꺼져 있음")
         self.run_label.setStyleSheet("color: #c0392b;" if on else "color: #27ae60;")
         self.table.setColumnHidden(1, not self.view.has_order)
@@ -292,7 +294,7 @@ class MainWindow(QMainWindow):
         if m is None or self.view is None:
             return
         try:
-            job = translation.Job(self.view.game, m)
+            job = translation.Job(self.view.game, m, self.covered)
         except Exception as e:
             self._show_error("번역을 준비하지 못했습니다", e, "")
             return

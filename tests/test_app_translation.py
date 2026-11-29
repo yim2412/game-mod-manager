@@ -70,6 +70,35 @@ class StatusTest(Base):
         })
         self.assertEqual(st["id-need"].todo, 2)
 
+    def test_other_translation_mod_covers(self):
+        orig = self.mod("orig", [' a:0 "Gain gold"', ' b:0 "Lose gold"', ' c:0 "Third"'], title="Original")
+        orig.extra = {"enabled": True}
+        ws_ko = self.root / "ws" / "ko_mod"
+        self.write(ws_ko / "localization" / "korean" / "replace" / "x_l_korean.yml",
+                   yml("korean", [' a:0 "금 획득"', ' b:0 "금 잃음"']))
+        community = SimpleNamespace(id="id-ko", title="원본 한국어 번역 모드", path=ws_ko, extra={"enabled": True})
+        off = SimpleNamespace(id="id-off", title="꺼진 번역", path=ws_ko, extra={"enabled": False})
+        # 막지 않았다면: 다른 모드가 이미 번역해 주는 a, b 까지 번역 대상이다
+        self.assertEqual(translation.status_of(self.game, orig).todo, 3)
+        cov = translation.covered_keys(self.game, [orig, community])
+        self.assertEqual(cov, {"a": "원본 한국어 번역 모드", "b": "원본 한국어 번역 모드"})
+        self.assertEqual(translation.covered_keys(self.game, [orig, off]), {})          # 꺼진 번역 모드는 안 친다
+        self.assertEqual(translation.status_of(self.game, orig, cov).todo, 1)            # c 만 남는다
+        job = translation.Job(self.game, orig, cov)
+        self.assertEqual([it.key for it in job.plan.items], ["c"])
+        full = {**cov, "c": "다른 번역"}
+        st = translation.status_of(self.game, orig, full)
+        self.assertEqual(st.state, translation.COVERED)
+        self.assertIn("원본 한국어 번역 모드 외", st.label)
+
+    def test_own_translation_mod_does_not_cover(self):
+        orig = self.mod("own", [' a:0 "Gain gold"'])
+        orig.extra = {"enabled": True}
+        mine = SimpleNamespace(id="mine", title="[한국어] own", path=self.mods_root / f"{victoria3.PREFIX}own", extra={"enabled": True})
+        self.write(mine.path / "localization" / "korean" / "replace" / "y_l_korean.yml", yml("korean", [' a:0 "금 획득"']))
+        # 우리가 만든 번역 모드까지 세면 원본이 '번역됨' 이 아니라 '번역 모드 있음' 으로 보인다
+        self.assertEqual(translation.covered_keys(self.game, [orig, mine]), {})
+
     def test_partial_and_done(self):
         m = self.mod("p", [' a:0 "Gain gold"', ' b:0 "Lose gold"'])
         mem = Memory("test-vic", "p")
@@ -252,15 +281,19 @@ class DialogTest(Base):
         import translate_ui
         import threading
         gate = threading.Event()
+        entered = threading.Event()
 
         class Slow(FakeProvider):
             def translate(self, items, lang, gl):
+                entered.set()
                 gate.wait(5)
                 return ["번역 " + s for s in items]
 
         job = translation.Job(self.game, self.mod("c", [' a:0 "Gain gold"']))
         d = translate_ui.TranslateDialog(job, provider_factory=Slow, sleep=lambda s: None)
         d.start()
+        # 묶음을 보내는 중에 닫아야 이 테스트가 재려는 상황이다(그 전에 닫으면 아무것도 안 보내고 멈추는 게 맞다 — 처음엔 그 경쟁으로 가끔 실패했다)
+        self.assertTrue(entered.wait(5))
         self.assertTrue(d.running())
         threading.Timer(0.3, gate.set).start()
         d.close()                                                  # 묶음이 끝날 때까지 기다렸다 닫는다

@@ -271,7 +271,7 @@ class WindowSmoke(Civ6Base):
         self.w.table.selectRow(self.row_of("cccc-ws1"))
         self.assertTrue(self.w.translate_btn.isEnabled())
         opened = []
-        with Patch(translation, "Job", lambda game, mod: SimpleNamespace(game=game, mod=mod)), \
+        with Patch(translation, "Job", lambda game, mod, covered=None: SimpleNamespace(game=game, mod=mod)), \
                 Patch(translate_ui.TranslateDialog, "__init__", lambda s, job, parent=None: opened.append(job.mod.id)), \
                 Patch(translate_ui.TranslateDialog, "exec", lambda s: 0):
             self.w.translate_selected()

@@ -91,6 +91,12 @@ def read_mod(mod_dir: Path, title: str | None = None) -> ModText:
                    supported_version=str(meta.get("supported_game_version", "")))
 
 
+def korean_keys(mod_dir: Path) -> set[str]:
+    """이 모드가 진짜 한국어로 주는 키(창작마당 한국어 번역 모드가 남의 키를 번역해 주는 경우를 찾으려고)."""
+    korean, _ = _read(_files_by_lang(Path(mod_dir)).get("korean", []))
+    return {k for k, e in korean.items() if is_korean(e.text)}
+
+
 def to_translate(mt: ModText) -> dict[str, paradox_yml.Entry]:
     return {k: e for k, e in mt.entries.items() if k not in mt.korean_done}
 

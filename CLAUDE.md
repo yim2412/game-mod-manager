@@ -55,6 +55,8 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tests/test_translate.py` | 위 전부. 가짜 번역기로 기호 누락·하루 한도·키 오류·멈춤·이어하기까지 |
 | `tools/translate/civ6.py` | 문명 6 문구 읽기(XML `LocalizedText`/`BaseGameText`/`EnglishText`, 속성·자식 둘 다, SQL `INSERT`), 그 modinfo 가 부르는 파일만 · 깨진 문구 파일도 줄 단위로 읽음 · 번역 모드(`Mods\gamemgr_ko_<ModId>`, ModId 는 원본에서 uuid5, LoadOrder 10000) |
 | `tests/test_civ6_text.py` | 위 전부 + 공식 용어집(문명 6) + 번역 상태 |
+| `tools/translate/games.py` | 게임별 번역 규칙 표(모듈·기호·용어집·모드 경로 모양) — 화면과 명령이 같은 표 |
+| `tools/translate/manual.py` | **대화로 번역**(사용자 PC: Claude Code 가 직접, API 결제 없음). 내보내기(문구마다 ⟦n⟧ → 원래 기호 표) · 가져오기(같은 기호 검사, 고쳐 넣기 가능) |
 | `tools/translate/gemini.py` | Gemini(키는 헤더 `x-goog-api-key`, `generateContent`). 모델 이름을 박지 않고 목록에서 고름(flash-lite 최신 정식판) · 오류 → 사람 말(하루 한도/잠깐/키/모델) |
 | `tools/translate/http.py` | 번역기 HTTP 한 곳(urllib, 새 패키지 없음). 오류 응답도 닫는다 |
 | `tools/translate/config.py` | 번역 설정 `%APPDATA%\게임관리\translate.json` — 키는 암호문만 |
@@ -90,6 +92,9 @@ python tools/gm.py status rimworld   # 실행 여부·백업 대상 존재·백�
 python tools/gm.py log               # 최근 변경 기록(무엇을 언제 왜)
 python -m unittest discover -s tests
 python tools/gm.py mods civ6         # 모드 목록과 켜짐/꺼짐/미정. enable/disable 은 기본 미리 보기, --yes 로 실제
+python tools/gm.py tr-list victoria3 # 번역이 필요한 모드(켜진 다른 한국어 번역 모드가 주는 키는 뺀 수)
+python tools/gm.py tr-export victoria3 <ID> [--limit N --offset N] [--redo]   # 대화로 번역할 문구 → %APPDATA%\게임관리\translations\…\<모드>.todo.json
+python tools/gm.py tr-import victoria3 <ID> <번역.json>   # {키: 번역} → 기호 검사 → 번역 기억 → 번역 모드 쓰기
 .venv\Scripts\python.exe apps\gamemgr\main.py     # 프로그램(개발 실행)
 .venv\Scripts\python.exe tools\build_app.py       # exe 빌드 → exe 스모크 → 바탕화면 바로가기. 프로그램을 고치면 매번
 node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로그램 창 테스트가 붙은 뒤 전체 약 30분(2026-11-29 14:12~14:42).
@@ -216,8 +221,14 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
      문명 6 문구 처리도 끝(키 없이 할 수 있는 것부터 당겨 함): 모드 195개 중 번역 필요 117(1,360문구), 공식 DLC 42 해당 없음.
      공식 용어집 13,159개(Amenities → 쾌적도, District → 특수지구). 깨진 문구 XML 17개 중 진짜 문구 파일도 읽게 고침.
      한국어 판단이 기호 속 영문자까지 세어 '[ICON_Gold] 금 획득' 을 한국어가 아니라고 봤다 → 기호를 빼고 센다(두 게임 공통).
-   - **다음: 사용자 키로 모드 하나 실제 번역 — 사용자 차례(키 발급).** 그다음 런처가 새 번역 모드(`mod\gamemgr_ko_<id>`)를
-     언제 등록하는지·자동으로 켜지는지 실측 → 게임에서 확인 → 문명 6 → OpenAI·Claude → 0.2.0 릴리스.
+   - **번역은 누가(2026-11-29 사용자 결정)**: 사용자 PC 는 **Claude Code 가 대화로 번역**(`gm.py tr-export`/`tr-import`, 구독 사용량만,
+     Claude API 는 따로 결제라 안 씀). 프로그램을 받는 다른 사람은 Gemini 무료. Claude API(유료) 공급자는 원하는 사람이 생기면.
+   - 첫 실전 번역(2026-11-29): Grappes' Naval Admin Auto Expansion 4문구 → `mod\gamemgr_ko_3717294822`. **처음에 '승무원'과 '수병'을
+     뒤바꿨다** — ⟦n⟧ 번호가 문구마다 따로인데 같다고 착각. 기호 개수는 맞아 검사를 통과했다 → 내보내기에 문구마다 표시→원래 기호 표.
+   - **이미 켜진 창작마당 한국어 번역 모드를 몰랐다**: 빅토리아 3 보낼 문구 9,602 → 실제로는 1,454(나머지는 'ABC 한국어 번역 모드 통합' 등이
+     이미 번역). 켜진 다른 모드의 한국어 키는 빼고, 전부 덮이면 "번역 모드 있음(…)".
+   - **다음**: 런처가 새 번역 모드(`mod\gamemgr_ko_<id>`)를 언제 등록·켜는지 실측(사용자가 게임 중이라 미룸 — 게임 중엔 런처를 켜지 않는다)
+     → 게임에서 확인 → 남은 모드를 대화로 번역(사용량 보며 나눠서) → 0.2.0 릴리스.
    - **Claude 공급자를 붙일 때 사용자에게 물을 것**: Claude API 지침은 공식 SDK(`anthropic`)를 쓰라고 한다. 지금 설계는 urllib 직접 호출(exe 크기).
      SDK 를 쓸지 정해 달라고 한다. Claude 기본 모델은 지침대로 `claude-opus-5-5`(싼 모델은 사용자가 고를 때만).
 2. 수정본을 처음 만들 때: 게임별 ID 바꾸기(어댑터가 끼어드는 자리)를 그때 만든다.

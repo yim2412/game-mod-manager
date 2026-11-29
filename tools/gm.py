@@ -12,6 +12,9 @@
     python tools/gm.py mods    <slug> [--source workshop]
     python tools/gm.py enable  <slug> <ID...> [--yes]  # 기본은 미리 보기. ID 는 게임 식별자 또는 창작마당 번호
     python tools/gm.py disable <slug> <ID...> [--yes]
+    python tools/gm.py tr-list   <slug> [--all]           # 번역이 필요한 모드와 문구 수
+    python tools/gm.py tr-export <slug> <ID> [--limit N] [--offset N]   # 대화로 번역할 문구를 파일로
+    python tools/gm.py tr-import <slug> <ID> <번역.json>   # {키: 번역} 을 기호 검사 후 넣고 번역 모드를 쓴다
 """
 
 from __future__ import annotations
@@ -208,6 +211,81 @@ def cmd_disable(a):
     return _toggle(a, False)
 
 
+def _tr():
+    """번역 화면 논리(apps/gamemgr/translation.py)를 명령에서도 쓴다 — 화면과 명령이 같은 길을 지나게."""
+    p = str(Path(__file__).resolve().parents[1] / "apps" / "gamemgr")
+    if p not in sys.path:
+        sys.path.insert(0, p)
+    import translation
+    return translation
+
+
+def _tr_job(a):
+    tr = _tr()
+    g = _game(a.slug)
+    if g.slug not in tr.SUPPORTED:
+        raise SystemExit(f"[FAIL] {g.slug} 는 아직 번역을 지원하지 않는다(지원: {', '.join(sorted(tr.SUPPORTED))})")
+    mods = adapters.get(g).list_mods()
+    found = adapters.get(g).find(a.id, mods)
+    if not found:
+        raise SystemExit(f"[FAIL] 그런 모드가 없다: {a.id}  (gm.py tr-list {g.slug})")
+    if len(found) > 1:
+        raise SystemExit("[FAIL] 창작마당 항목 하나에 모드가 여럿이다. 식별자로 골라 주세요:\n" +
+                         "\n".join(f"  {m.id}  {m.title}" for m in found))
+    return tr, tr.Job(g, found[0], tr.covered_keys(g, mods))
+
+
+def cmd_tr_list(a):
+    tr = _tr()
+    g = _game(a.slug)
+    mods = adapters.get(g).list_mods()
+    st = tr.statuses(g, mods)
+    n = 0
+    for m in mods:
+        t = st.get(m.id)
+        if t is None or (not a.all and t.state not in tr.TRANSLATABLE):
+            continue
+        n += 1
+        print(f"{t.label:<16} 문구 {t.todo:>5}  {m.title}  ({m.id}{', 창작마당 ' + m.workshop_id if m.workshop_id else ''})")
+    print(f"[OK] {'' if a.all else '번역이 필요한 '}모드 {n}개 · 보낼 문구 합계 {sum(t.todo for t in st.values())}")
+    return 0
+
+
+def cmd_tr_export(a):
+    from translate import games, manual
+    tr, job = _tr_job(a)
+    out = Path(a.out) if a.out else job.memory.path.with_suffix(".todo.json")
+    terms = games.glossary_for(job.game, job.mt.src_lang)
+    items = job.plan.items
+    if a.redo:   # 이미 번역한 것까지 다시(고치려고)
+        from translate import engine
+        from translate.memory import Memory
+        blank = Memory(job.game.slug, "__redo_blank__")
+        blank.data = {"version": 1, "entries": {}}
+        items = engine.make_plan(job.mt.src_lang, job.todo, blank, pattern=job.gt.pattern).items
+    path, n = manual.export(items, job.mt.src_lang, job.title, terms, out, a.limit, a.offset)
+    left = len(items) - a.offset - n
+    print(f"[OK] {job.title}: 문구 {n}개를 내보냈다 → {path}" + (f" (남은 것 {left}개: --offset {a.offset + n})" if left > 0 else ""))
+    return 0
+
+
+def cmd_tr_import(a):
+    import json
+    from translate import manual
+    tr, job = _tr_job(a)
+    data = json.loads(Path(a.answers).read_text(encoding="utf-8-sig"))
+    answers = data.get("items", data) if isinstance(data, dict) else {}
+    ok, failed, unknown = manual.import_answers(answers, job.todo, job.memory, job.gt.pattern)
+    for k, why in list(failed.items())[:20]:
+        print(f"  [FAIL] {k}: {why}")
+    if unknown:
+        print(f"  [주의] 계획에 없는 키 {len(unknown)}개는 넣지 않았다(원문이 바뀌었거나 오타): {', '.join(unknown[:5])}")
+    out, total = job.write_mod()
+    print(f"[{'OK' if not failed else '주의'}] {job.title}: 넣음 {ok} · 기호가 맞지 않아 뺌 {len(failed)}"
+          + (f" · 번역 모드 {total}개 → {out}" if out else " · 번역 모드 없음"))
+    return 0 if not failed else 1
+
+
 def cmd_log(a):
     es = journal.recent(a.slug, a.n)
     if not es:
@@ -235,6 +313,11 @@ def main(argv=None) -> int:
     for name, fn in (("enable", cmd_enable), ("disable", cmd_disable)):
         s = sub.add_parser(name); s.add_argument("slug"); s.add_argument("ids", nargs="+", help="게임 식별자 또는 창작마당 번호")
         s.add_argument("--yes", action="store_true"); s.add_argument("--reason"); s.set_defaults(f=fn)
+    s = sub.add_parser("tr-list"); s.add_argument("slug"); s.add_argument("--all", action="store_true"); s.set_defaults(f=cmd_tr_list)
+    s = sub.add_parser("tr-export"); s.add_argument("slug"); s.add_argument("id"); s.add_argument("--limit", type=int)
+    s.add_argument("--offset", type=int, default=0); s.add_argument("--out"); s.add_argument("--redo", action="store_true")
+    s.set_defaults(f=cmd_tr_export)
+    s = sub.add_parser("tr-import"); s.add_argument("slug"); s.add_argument("id"); s.add_argument("answers"); s.set_defaults(f=cmd_tr_import)
     a = p.parse_args(argv)
     try:
         return a.f(a)

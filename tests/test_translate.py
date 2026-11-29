@@ -346,5 +346,46 @@ class EngineTest(Tmp):
         self.assertEqual(fake.calls[0][1], [("prestige", "위신")])
 
 
+class ManualTest(Tmp):
+    """대화로 번역하기(내보내기 → 번역 → 가져오기). 가져올 때도 engine 과 같은 기호 검사를 지난다."""
+
+    def entries(self):
+        return {"x": Entry("Fleet [crew] need exceeds [Concept('sailor','Sailor')] capacity"),
+                "y": Entry("[Concept('sailor','Sailor')] capacity meets fleet [crew] need"),
+                "z": Entry("Gain gold")}
+
+    def test_export_has_per_item_token_map(self):
+        from translate import manual
+        es = self.entries()
+        plan = engine.make_plan("english", es, Memory("test-g", "m"))
+        path, n = manual.export(plan.items, "english", "T", {"fleet": "함대"}, self.root / "todo.json")
+        d = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(n, 3)
+        # 같은 ⟦0⟧ 이라도 문구마다 다른 기호다 — 표가 없으면 x 와 y 를 같은 뜻으로 옮기게 된다(첫 실전에서 그랬다)
+        self.assertEqual(d["items"]["x"]["tokens"]["⟦0⟧"], "[crew]")
+        self.assertEqual(d["items"]["y"]["tokens"]["⟦0⟧"], "[Concept('sailor','Sailor')]")
+        self.assertEqual(d["items"]["z"], {"text": "Gain gold", "tokens": {}})
+        self.assertIn(["fleet", "함대"], d["glossary"])
+        self.assertIn("문구마다", d["rules"])
+        _p, n2 = manual.export(plan.items, "english", "T", {}, self.root / "t2.json", limit=1, offset=1)
+        self.assertEqual((n2, list(json.loads((self.root / "t2.json").read_text(encoding="utf-8"))["items"])), (1, ["y"]))
+
+    def test_import_checks_tokens_and_allows_correction(self):
+        from translate import manual
+        es = self.entries()
+        m = Memory("test-g", "m")
+        ok, failed, unknown = manual.import_answers(
+            {"x": "함대의 ⟦0⟧ 필요량이 ⟦1⟧ 최대치를 넘음", "y": "⟦0⟧ 최대치", "z": "  ", "없는키": "?"}, es, m)
+        self.assertEqual(ok, 1)
+        self.assertEqual(sorted(failed), ["y", "z"])                     # y 는 ⟦1⟧ 이 빠졌다 · z 는 빈 번역
+        self.assertEqual(unknown, ["없는키"])
+        self.assertEqual(engine.translated(es, Memory("test-g", "m"))["x"],
+                         "함대의 [crew] 필요량이 [Concept('sailor','Sailor')] 최대치를 넘음")
+        # 이미 번역한 키도 다시 넣으면 고쳐진다
+        manual.import_answers({"x": "고친 ⟦1⟧ ⟦0⟧"}, es, m)
+        self.assertEqual(engine.translated(es, Memory("test-g", "m"))["x"], "고친 [Concept('sailor','Sailor')] [crew]")
+        self.assertEqual(Memory("test-g", "m").entries["x"]["provider"], manual.PROVIDER)
+
+
 if __name__ == "__main__":
     unittest.main()
