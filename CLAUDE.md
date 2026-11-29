@@ -45,6 +45,14 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tests/test_scan.py` | 가짜 VDF·가짜 모드 폴더로 스캐너 검증 |
 | `tests/test_core.py` | 임시 폴더로 공통 틀·gm 명령 검증. 실제 `%APPDATA%`·게임을 건드리지 않는다 |
 | `tests/test_safety.py` | 쓰기 안전장치. 장치마다 "막지 않았으면 일어났을 일"을 먼저 단언한다 |
+| `tools/translate/paradox_yml.py` | Paradox 문구 파일 읽기·쓰기(BOM 벗기기·마지막 따옴표까지가 문구·깨진 줄은 건너뜀, 쓸 때 BOM) |
+| `tools/translate/tokens.py` | 게임 기호 보호 ⟦n⟧ ↔ 복원. 하나라도 빠지거나 늘면 `TokenMismatch` → 그 문구는 안 쓴다 |
+| `tools/translate/glossary.py` | 게임 공식 번역에서 (원문 언어, 한국어) 용어집. 원문 언어마다 따로(중국어 모드엔 중국어 용어집) · 캐시 |
+| `tools/translate/memory.py` | 번역 기억(`%APPDATA%\게임관리\translations\<게임>\<모드>.json`). 원문 지문으로 바뀐 문구만 다시 |
+| `tools/translate/engine.py` | 계획(묶음) → 보내기 → 기호 검사 → 저장(묶음마다). 하루 한도면 멈추고 이어하기, 잠깐 막힘은 기다렸다 다시 |
+| `tools/translate/providers.py` | 번역기 공통 모양·프롬프트·답 읽기·`FakeProvider`(테스트) |
+| `tools/translate/victoria3.py` | 빅토리아 3 모드 문구 읽기(한글 비율로 진짜 한국어 판단) · 번역 모드 쓰기(`mod\gamemgr_ko_<id>\…\korean\replace\`) |
+| `tests/test_translate.py` | 위 전부. 가짜 번역기로 기호 누락·하루 한도·키 오류·멈춤·이어하기까지 |
 | `tools/adapters/__init__.py` | 어댑터 등록표 `REGISTRY`·`get(game)`. gm.py 와 프로그램은 여기서만 찾는다 |
 | `tools/adapters/civ6.py` | 문명 6 (`Mods.sqlite` 의 선택된 모드 구성) |
 | `tools/adapters/victoria3.py` | 빅토리아 3 (런처 플레이셋 DB + `content_load.json`, 로드 순서 유지) |

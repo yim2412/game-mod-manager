@@ -20,3 +20,16 @@ LOCKS_DIR = "locks"
 LOCK_UNREADABLE_STALE_S = 10       # 내용을 못 읽는 잠금 파일은 이보다 오래됐을 때만 남은 것으로 본다
 JOURNAL_FILE = "log.jsonl"
 FORK_BASES = ".bases"              # dev/<slug>/.bases/<이름>/ 에 고치기 전 원본
+
+# 번역(0.2.0). 무료 한도는 서비스·시기마다 다르고 공식 숫자를 확인하지 못했다(2026-11-29) — 한도는 응답(429)을 보고 움직이고,
+# 여기는 한 번에 보내는 양만 정한다. 크게 묶을수록 요청 수가 준다(무료는 하루 요청 수가 빡빡하다)
+TRANSLATE_BATCH_CHARS = 6000       # 한 요청에 담는 원문 글자 수 상한
+TRANSLATE_BATCH_ITEMS = 80         # 한 요청에 담는 문구 수 상한
+TRANSLATE_RETRIES = 3              # 잠깐 막힘(분당 한도·서버 오류)에서 다시 시도
+TRANSLATE_RETRY_WAIT_MAX_S = 60    # 다시 시도 전 기다리는 최대 시간
+TRANSLATE_TIMEOUT_S = 120          # 요청 하나의 시간 제한
+GLOSSARY_TERMS_PER_BATCH = 60      # 한 요청에 붙이는 공식 용어 수 상한
+GLOSSARY_MAX_WORDS = 4             # 용어로 칠 영어 길이(단어). 길면 문장이라 용어집이 아니다
+HANGUL_MIN_RATIO = 0.3             # 한국어 파일 글자 중 한글 비율이 이보다 낮으면 "이름만 한국어"(실측: 내용이 영어인 경우가 많다)
+TRANSLATIONS_DIR = "translations"  # 앱 데이터 아래 translations/<게임>/<모드>.json (번역 기억)
+GLOSSARY_DIR = "glossary"          # 앱 데이터 아래 glossary/<게임>.json (공식 한국어에서 뽑은 용어집 캐시)
