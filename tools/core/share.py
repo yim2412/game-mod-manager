@@ -1,7 +1,7 @@
 """모드 공유 코드: 켜 둔 모드 묶음을 글자 한 줄로 주고받는다(2026-11-29 사용자 요청).
 
 코드 = "GMM1-<게임>.<base64url(zlib(JSON))>" (게임 이름에 - 가 있어 본문 앞은 . 으로 나눈다). JSON:
-- "e": 켜진 모드(공식 제외). 창작마당 항목은 번호(int), 항목 안 모드가 일부만 켜졌으면 "번호/모드 식별자",
+- "e": 켜진 모드(순서 없는 게임은 공식 제외 — 순서 있는 게임은 공식도 자리째). 창작마당 항목은 번호(int), 항목 안 모드가 일부만 켜졌으면 "번호/모드 식별자",
   창작마당이 아닌 모드(로컬)는 게임 식별자(str)
 - "o": 1 이면 "e" 가 로드 순서다(빅토리아 3). 0 이면 창작마당 번호를 정렬해 앞 번호와의 차이로 적는다(문명 6, 짧게)
 - "x": 꺼 둔 공식 모드(DLC). 공식은 대개 켜져 있어 꺼진 것만 담는다. 이 PC 문명 6 은 켜진 공식 39개 GUID 를
@@ -53,7 +53,8 @@ def encode(slug: str, mods: list[Mod]) -> str:
     그래서 그 항목은 "번호/모드 식별자" 로 켜진 것만 하나씩 담는다(받는 쪽에 없으면 그 번호를 구독한다).
     """
     ordered = _ordered(mods)
-    on = [m for m in mods if m.extra.get("enabled") is True and not _official(m)]
+    # 순서 있는 게임은 켜진 공식 모드도 자리째 담는다 — 안 담으면 받는 쪽에서 맨 뒤로 밀린다(림월드 본편, 테스트로 발견)
+    on = [m for m in mods if m.extra.get("enabled") is True and (ordered or not _official(m))]
     if ordered:
         on.sort(key=lambda m: (m.extra.get("position") is None, m.extra.get("position") or 0))
     per_item: dict[str, list[Mod]] = {}

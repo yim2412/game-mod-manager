@@ -1,0 +1,266 @@
+"""림월드: %USERPROFILE%\\AppData\\LocalLow\\Ludeon Studios\\RimWorld by Ludeon Studios\\Config\\ModsConfig.xml (2026-11-29 실측).
+
+- <activeMods> 의 <li> 순서가 곧 로드 순서다. 값은 packageId 를 소문자로 쓴다(진짜 파일: ludeon.rimworld).
+- 파일 모양: UTF-8 BOM · CRLF · 마지막 줄바꿈 없음 · 들여쓰기 2칸. 다시 만들지 않고 <activeMods> 부분만 바꿔
+  나머지 글자는 그대로 둔다(게임이 읽는 다른 칸 — version·knownExpansions — 을 건드리지 않는다).
+- 모드 정보는 각 모드 폴더의 About/About.xml: packageId·name·supportedVersions·modDependencies(ByVersion)·
+  loadAfter/loadBefore·incompatibleWith. 본편·DLC 는 게임 폴더 Data/*, 창작마당은 workshop/content/294100/*.
+- 같은 packageId 가 로컬과 창작마당에 둘 다 있으면 게임은 창작마당 쪽을 "<id>_steam" 으로 부른다 — 같게 한다.
+- 본편(ludeon.rimworld)은 끌 수 없다(없으면 게임이 못 뜬다). 맨 앞에 고정하지는 않는다 — Harmony 처럼 본편보다 앞에 오는 모드가 있다.
+- 켤 때 자리는 About.xml 의 loadAfter/loadBefore 를 지키게 잡는다(sort_load_order).
+- 공유 코드/프리셋은 코드 순서대로 쓴다(보낸 사람의 순서).
+"""
+
+from __future__ import annotations
+
+import html
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from core import adapter, safeio
+from core.adapter import Mod, State
+
+CORE = "ludeon.rimworld"
+# 본편·DLC 의 About.xml 에는 <name> 이 없다(본편 실측) — 알아보기 쉬운 이름으로
+OFFICIAL_NAMES = {CORE: "RimWorld 본편", "ludeon.rimworld.royalty": "Royalty (DLC)",
+                  "ludeon.rimworld.ideology": "Ideology (DLC)", "ludeon.rimworld.biotech": "Biotech (DLC)",
+                  "ludeon.rimworld.anomaly": "Anomaly (DLC)", "ludeon.rimworld.odyssey": "Odyssey (DLC)"}
+ABOUT = Path("About") / "About.xml"
+ACTIVE_RE = re.compile(r"(?P<ind>[ \t]*)<activeMods\s*/>|(?P<ind2>[ \t]*)<activeMods>.*?</activeMods>", re.S)
+VERSION_RE = re.compile(r"<version>\s*(\d+)\.(\d+)")
+INDENT = "  "
+
+
+class RimWorldError(adapter.AdapterError):
+    pass
+
+
+def _lis(el, tag: str) -> list[str]:
+    node = el.find(tag) if el is not None else None
+    return [(li.text or "").strip() for li in node.findall("li")] if node is not None else []
+
+
+def _dep_ids(el, tag: str, version: str | None) -> list[str]:
+    """<modDependencies><li><packageId>…  + 판별 <modDependenciesByVersion><v1.6><li><packageId>…"""
+    out = []
+    node = el.find(tag)
+    if node is not None:
+        out += [(li.findtext("packageId") or "").strip().lower() for li in node.findall("li")]
+    by = el.find(tag + "ByVersion")
+    if by is not None and version:
+        v = by.find("v" + version)
+        if v is not None:
+            out += [(li.findtext("packageId") or "").strip().lower() for li in v.findall("li")]
+    return [x for x in dict.fromkeys(out) if x]
+
+
+def _by_version_lis(el, tag: str, version: str | None) -> list[str]:
+    out = _lis(el, tag)
+    by = el.find(tag + "ByVersion")
+    if by is not None and version:
+        v = by.find("v" + version)
+        if v is not None:
+            out += [(li.text or "").strip() for li in v.findall("li")]
+    return [x.lower() for x in dict.fromkeys(out) if x]
+
+
+def read_about(folder: Path, version: str | None) -> dict | None:
+    """About.xml → 정보. packageId 가 없거나 못 읽으면 None(게임도 1.1 부터는 packageId 없는 모드를 못 쓴다)."""
+    f = folder / ABOUT
+    try:
+        root = ET.fromstring(f.read_bytes())
+    except (OSError, ET.ParseError):
+        return None
+    pkg = (root.findtext("packageId") or "").strip()
+    if not pkg:
+        return None
+    return {
+        "pkg": pkg,
+        "name": (root.findtext("name") or "").strip() or pkg,
+        "versions": [v for v in _lis(root, "supportedVersions") if v],
+        "deps": _dep_ids(root, "modDependencies", version),
+        "after": _by_version_lis(root, "loadAfter", version) + _lis_lower(root, "forceLoadAfter"),
+        "before": _by_version_lis(root, "loadBefore", version) + _lis_lower(root, "forceLoadBefore"),
+        "incompatible": _by_version_lis(root, "incompatibleWith", version),
+    }
+
+
+def _lis_lower(el, tag: str) -> list[str]:
+    return [x.lower() for x in _lis(el, tag) if x]
+
+
+def sort_load_order(active: list[str], rules: dict[str, tuple[list[str], list[str]]]) -> list[str]:
+    """켜진 모드만 놓고 '뒤에 와야 함/앞에 와야 함'을 지키는 순서. 지금 순서를 최대한 그대로 둔다(안정 위상 정렬).
+
+    규칙이 서로 꼬이면(순환) 남은 모드는 지금 순서대로 붙인다 — 멈추거나 모드를 빼지 않는다.
+    """
+    import heapq
+    idx = {m: i for i, m in enumerate(active)}
+    succ: dict[str, set[str]] = {m: set() for m in active}
+    indeg = {m: 0 for m in active}
+
+    def edge(a, b):           # a 가 b 보다 앞
+        if a in idx and b in idx and a != b and b not in succ[a]:
+            succ[a].add(b)
+            indeg[b] += 1
+
+    for m in active:
+        after, before = rules.get(m, ([], []))
+        for a in after:
+            edge(a, m)
+        for b in before:
+            edge(m, b)
+    heap = [(idx[m], m) for m in active if indeg[m] == 0]
+    heapq.heapify(heap)
+    out = []
+    while heap:
+        _, m = heapq.heappop(heap)
+        out.append(m)
+        for n in succ[m]:
+            indeg[n] -= 1
+            if indeg[n] == 0:
+                heapq.heappush(heap, (idx[n], n))
+    if len(out) < len(active):                       # 순환: 남은 것은 지금 순서대로
+        out += [m for m in active if m not in set(out)]
+    return out
+
+
+class RimWorldAdapter(adapter.GameAdapter):
+    # ---------- 경로 ----------
+    def config_path(self) -> Path:
+        st = self.game.dirs.get("state") or []
+        if not st:
+            raise RimWorldError("catalog.json 의 rimworld 항목에 dirs.state(ModsConfig.xml)가 없다")
+        return st[0]
+
+    def state_files(self) -> list[Path]:
+        return [self.config_path()]
+
+    def _roots(self) -> list[tuple[str, Path]]:
+        out = [("official", p) for p in self.game.dirs.get("official", [])]
+        out += [("local", p) for p in self.game.local_mod_dirs]
+        out += [("workshop", p) for p in self.game.dirs.get("workshop", [])]
+        return out
+
+    # ---------- 읽기 ----------
+    def _config_text(self) -> str:
+        try:
+            return self.config_path().read_bytes().decode("utf-8-sig")
+        except FileNotFoundError:
+            raise adapter.MissingStateFile(f"림월드 모드 설정 파일이 없습니다: {self.config_path()} (게임을 한 번 켜면 만들어집니다)")
+
+    def version(self, text: str | None = None) -> str | None:
+        m = VERSION_RE.search(self._config_text() if text is None else text)
+        return f"{m.group(1)}.{m.group(2)}" if m else None
+
+    def _active(self, text: str) -> list[str]:
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError as e:
+            raise RimWorldError(f"ModsConfig.xml 을 읽지 못했습니다(깨졌거나 게임이 쓰는 중): {e}")
+        return list(dict.fromkeys(x.lower() for x in _lis(root, "activeMods") if x))
+
+    def read_state(self) -> State:
+        text = self._config_text()
+        active = self._active(text)
+        # "order" 가 있으면 공유 코드가 코드 순서대로 쓴다(share.new_state) — 림월드는 순서가 뜻이 있다
+        return State(active, {"order": [[m, True] for m in active], "version": self.version(text)})
+
+    def list_mods(self) -> list[Mod]:
+        text = self._config_text()
+        ver = self.version(text)
+        active = self._active(text)
+        pos = {m: i for i, m in enumerate(active)}
+        found: list[tuple[str, Path, dict]] = []
+        for source, root in self._roots():
+            if not root.is_dir():
+                continue
+            for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+                info = read_about(folder, ver)
+                if info:
+                    found.append((source, folder, info))
+        taken: set[str] = set()
+        mods: list[Mod] = []
+        for source, folder, info in found:      # 공식 → 로컬 → 창작마당 순서라 겹치면 창작마당이 _steam 이 된다
+            mid = info["pkg"].lower()
+            if mid in taken and source == "workshop":
+                mid += "_steam"
+            if mid in taken:
+                continue
+            taken.add(mid)
+            wid = folder.name if source == "workshop" and folder.name.isdigit() else None
+            title = OFFICIAL_NAMES.get(mid, info["name"]) if source == "official" else info["name"]
+            mods.append(Mod(id=mid, title=title, source=source, path=folder, workshop_id=wid,
+                            extra={"enabled": mid in pos, "position": pos.get(mid), "info": info}))
+        self._notes(mods, active, ver)
+        return sorted(mods, key=lambda m: (m.extra["position"] is None, m.extra["position"] or 0,
+                                           m.source != "official", (m.title or "").lower()))
+
+    @staticmethod
+    def _notes(mods: list[Mod], active: list[str], ver: str | None) -> None:
+        """주의 칸: 필요한 모드 없음·꺼짐, 이 판 미지원, 켜진 모드끼리 충돌, 순서 어긋남. 게임 없이 About.xml 로."""
+        have = {m.id for m in mods} | {m.id.removesuffix("_steam") for m in mods}
+        on = set(active)
+        pos = {m: i for i, m in enumerate(active)}
+        names = {m.id: m.title for m in mods}
+        for m in mods:
+            info = m.extra.pop("info")
+            notes = []
+            for d in info["deps"]:
+                if d not in have:
+                    notes.append(f"필요한 모드 없음: {d}")
+                elif m.id in on and d not in on and d + "_steam" not in on:
+                    notes.append(f"필요한 모드 꺼짐: {names.get(d, d)}")
+            if ver and info["versions"] and ver not in info["versions"] and m.source != "official":
+                notes.append(f"{ver} 미지원(지원: {', '.join(info['versions'][-3:])})")
+            if m.id in on:
+                clash = [names.get(x, x) for x in info["incompatible"] if x in on]
+                if clash:
+                    notes.append("충돌: " + ", ".join(clash))
+                late = [names.get(x, x) for x in info["after"] if x in pos and pos[x] > pos[m.id]]
+                early = [names.get(x, x) for x in info["before"] if x in pos and pos[x] < pos[m.id]]
+                if late:
+                    notes.append("이 뒤에 와야 함: " + ", ".join(late))
+                if early:
+                    notes.append("이 앞에 와야 함: " + ", ".join(early))
+            m.extra["note"] = " · ".join(notes) or None
+            m.extra["deps"] = info["deps"]
+            m.extra["after"], m.extra["before"] = info["after"], info["before"]
+
+    # ---------- 쓰기 ----------
+    def with_changes(self, cur: State, enable=(), disable=()) -> State:
+        """켤 모드는 About.xml 의 앞뒤 순서(loadAfter/loadBefore)를 지키는 자리에 둔다.
+
+        처음엔 '맨 뒤에 붙이고 본편은 맨 앞' 이었는데, 진짜 Harmony 가 loadBefore 본편이라 주의가 떴다(실측) —
+        본편보다 앞에 오는 모드가 정상으로 있다. 그래서 순서는 고정하지 않고 모드가 적은 대로 맞춘다.
+        """
+        if CORE in set(disable):
+            raise RimWorldError("림월드 본편(Core)은 끌 수 없습니다. 없으면 게임이 뜨지 않습니다.")
+        new = super().with_changes(cur, enable, disable)
+        rules = {m.id: (m.extra.get("after") or [], m.extra.get("before") or []) for m in self.list_mods()}
+        return State(sort_load_order(new.active, rules), dict(new.extra))
+
+    def normalize(self, s: State) -> State:
+        return State(list(dict.fromkeys(s.active)), dict(s.extra))
+
+    def _write_state(self, new: State) -> None:
+        want = self.normalize(new).active
+        if CORE not in want:
+            raise RimWorldError("림월드 본편(Core)은 끌 수 없습니다. 없으면 게임이 뜨지 않습니다.")
+        raw = self.config_path().read_bytes()
+        bom = raw.startswith(b"\xef\xbb\xbf")
+        text = raw.decode("utf-8-sig")
+        have = set(self._active(text)) | {m.id for m in self.list_mods()}
+        unknown = [m for m in want if m not in have]
+        if unknown:
+            raise RimWorldError(f"이 PC 에 없는 모드는 켤 수 없습니다: {', '.join(unknown)}")
+        m = ACTIVE_RE.search(text)
+        if not m:
+            raise RimWorldError("ModsConfig.xml 에 <activeMods> 칸이 없어 쓰지 않습니다.")
+        nl = "\r\n" if "\r\n" in text else "\n"
+        ind = m.group("ind") if m.group("ind") is not None else m.group("ind2")
+        block = (f"{ind}<activeMods>{nl}" + "".join(f"{ind}{INDENT}<li>{html.escape(x, quote=False)}</li>{nl}" for x in want)
+                 + f"{ind}</activeMods>")
+        out = text[:m.start()] + block + text[m.end():]
+        safeio.write_bytes_atomic(self.config_path(), (b"\xef\xbb\xbf" if bom else b"") + out.encode("utf-8"))

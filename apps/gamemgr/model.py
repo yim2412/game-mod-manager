@@ -28,7 +28,7 @@ class GameEntry:
     installed: bool
 
 
-TITLES = {"civ6": "문명 6", "victoria3": "빅토리아 3"}
+TITLES = {"civ6": "문명 6", "victoria3": "빅토리아 3", "rimworld": "림월드"}
 
 
 def scanned_names(path: Path | None = None) -> dict[str, str]:

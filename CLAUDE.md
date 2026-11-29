@@ -81,6 +81,8 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tools/adapters/__init__.py` | 어댑터 등록표 `REGISTRY`·`get(game)`. gm.py 와 프로그램은 여기서만 찾는다 |
 | `tools/adapters/civ6.py` | 문명 6 (`Mods.sqlite` 의 선택된 모드 구성) |
 | `tools/adapters/victoria3.py` | 빅토리아 3 (런처 플레이셋 DB + `content_load.json`, 로드 순서 유지) |
+| `tools/adapters/rimworld.py` | 림월드(`ModsConfig.xml` 의 `<activeMods>` 순서, 모드 정보는 각 `About/About.xml`). `<activeMods>` 부분만 바꿔 BOM·CRLF·다른 칸을 그대로 둔다. 본편은 못 끈다(맨 앞 고정은 안 함 — Harmony 가 본편 앞). 켤 때 자리는 loadAfter/loadBefore 를 지키는 안정 위상 정렬(`sort_load_order`). 주의 칸: 필요한 모드 없음·꺼짐, 판 미지원, 충돌, 순서 |
+| `tests/test_rimworld.py` | 가짜 게임 폴더·진짜 모양 ModsConfig 로 읽기·쓰기·형식 보존·본편 보호·정렬·순환·`_steam` 중복·공유 코드 순서 |
 | `tests/test_victoria3.py` | 가짜 런처 DB·`content_load.json` 으로 어댑터 검증 |
 | `tests/test_civ6.py` | 진짜와 같은 표 구조의 가짜 `Mods.sqlite`(ID·이름은 지어냄)로 어댑터·gm 명령 검증 |
 | `tests/test_encoding_lint.py` | `encoding` 없는 `open`·`read_text`·`subprocess(text=True)` 를 AST 로 찾아 실패시킨다 |
@@ -228,6 +230,14 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 - dll: 문명 6 은 `Base\Binaries\Win64Steam` 의 것이 옛 판(입구 없음)이고 `LaunchPad` 의 것은 새 판(v016)이다. 빅토리아 3 `binaries` 는 v016.
 - worker 의 stderr 에 Steam 이 **계정 SteamID 를 찍는다** → 부모는 stderr 를 버린다(DEVNULL). 로그·커밋에 옮기지 않는다.
 - 측정 중에는 소스가 바뀌므로 실제 확인은 빌드해 둔 exe 로 했다(배포판 길 그대로).
+
+**림월드** (2026-11-29, 게임은 켜지 않음): 상태 파일 `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\Config\ModsConfig.xml`
+(UTF-8 BOM · CRLF · 마지막 줄바꿈 없음 · 들여쓰기 2칸, `<activeMods>` 에 소문자 packageId, 지금 본편 하나). 모드 77개 = 본편 1 + 창작마당 76, DLC 없음.
+- 진짜 파일 **복사본**에 켜기 → 끄기를 하면 바이트까지 처음과 같았다.
+- 처음엔 "본편은 맨 앞" 으로 정했는데 진짜 Harmony 가 `loadBefore Ludeon.RimWorld` 라 주의가 떴다 → 맨 앞 고정을 빼고 About 의 앞뒤를 따른다.
+- 공유 코드가 공식 모드를 순서 없이 담아, 받는 쪽에서 본편이 맨 뒤로 밀렸다(테스트로 발견) → 순서 있는 게임은 켜진 공식 모드도 자리째 담는다.
+- 실제 주의: Faster Biosculpter Pod → Ideology DLC 없음, Allow Tool → HugsLib 필요(켤 때).
+- **진짜 파일 첫 쓰기와 게임 확인은 아직** — 사용자 확인 후, 게임에서 모드 목록을 보고 판정한다.
 
 ## 다음 할 일 (살아 있는 계획은 여기 한 곳)
 

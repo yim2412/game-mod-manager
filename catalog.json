@@ -42,7 +42,12 @@
       "local_mod_dirs": ["{steam_common}/RimWorld/Mods"],
       "config_files": ["{locallow}/Ludeon Studios/RimWorld by Ludeon Studios/Config"],
       "save_dirs": ["{locallow}/Ludeon Studios/RimWorld by Ludeon Studios/Saves"],
-      "load_config": "{locallow}/Ludeon Studios/RimWorld by Ludeon Studios/Config/ModsConfig.xml"
+      "load_config": "{locallow}/Ludeon Studios/RimWorld by Ludeon Studios/Config/ModsConfig.xml",
+      "dirs": {
+        "state": ["{locallow}/Ludeon Studios/RimWorld by Ludeon Studios/Config/ModsConfig.xml"],
+        "official": ["{steam_common}/RimWorld/Data"],
+        "workshop": ["{steam_workshop}"]
+      }
     },
     "322330": {
       "slug": "dont-starve-together",
