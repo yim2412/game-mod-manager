@@ -255,28 +255,25 @@ class WindowSmoke(Civ6Base):
         self.w.show_about()
         self.assertIn("MIT", self.asked[-1])
 
-    def test_translate_hidden_for_unsupported_game(self):
-        self.assertTrue(self.w.table.isColumnHidden(6))           # 문명 6(가짜)은 번역을 아직 지원하지 않는다
-        self.assertFalse(self.w.translate_btn.isVisibleTo(self.w))
-        self.w.table.selectRow(0)
-        self.assertFalse(self.w.translate_btn.isEnabled())
+    def test_content_translation_is_not_on_screen(self):
+        # 사용자가 원한 것은 이름 번역이라 '번역' 칸·[번역…] 버튼은 화면에서 뺐다(2026-11-29)
+        headers = [self.w.table.horizontalHeaderItem(c).text() for c in range(self.w.table.columnCount())]
+        self.assertNotIn("번역", headers)
+        self.assertFalse(hasattr(self.w, "translate_btn"))
 
-    def test_translate_button_follows_selected_mod_status(self):
+    def test_names_button_opens_dialog_then_reloads(self):
         import translation
         import translate_ui
-        self.w.tr = {"cccc-ws1": translation.ModTr(translation.NEEDED, "번역 필요(영어)", 3),
-                     "dddd-ws2": translation.ModTr(translation.NONE, "필요 없음")}
-        self.w.table.selectRow(self.row_of("dddd-ws2"))
-        self.assertFalse(self.w.translate_btn.isEnabled())         # 필요 없는 모드는 못 누른다
-        self.w.table.selectRow(self.row_of("cccc-ws1"))
-        self.assertTrue(self.w.translate_btn.isEnabled())
+        self.assertTrue(self.w.names_btn.isEnabled())
         opened = []
-        with Patch(translation, "Job", lambda game, mod, covered=None: SimpleNamespace(game=game, mod=mod)), \
-                Patch(translate_ui.TranslateDialog, "__init__", lambda s, job, parent=None: opened.append(job.mod.id)), \
+        with Patch(translate_ui.TranslateDialog, "__init__", lambda s, job, parent=None: opened.append(job.title)), \
                 Patch(translate_ui.TranslateDialog, "exec", lambda s: 0):
-            self.w.translate_selected()
-        self.assertEqual(opened, ["cccc-ws1"])
+            self.w.translate_names()
+        self.assertEqual(opened, ["모드 이름"])                       # 가짜 모드 이름 6개 중 번역할 것이 있다
         self.wait(lambda: not self.w.runner.busy())                # 닫은 뒤 다시 불러온다
+        with Patch(translation, "NamesJob", lambda game, mods: SimpleNamespace(plan=SimpleNamespace(items=[]))):
+            self.w.translate_names()
+        self.assertIn("번역할 모드 이름이 없습니다", self.asked[-1])
 
     def test_korean_names_shown_searchable_with_original_tooltip(self):
         from translate import names
