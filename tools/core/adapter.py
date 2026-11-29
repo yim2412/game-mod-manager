@@ -32,15 +32,19 @@ class State:
     extra: dict = field(default_factory=dict)   # 게임별로 보존해야 하는 값. 모드와 상관없이 바뀌는 값은 넣지 않는다(StaleState 오탐)
 
 
-class StaleState(RuntimeError):
+class AdapterError(RuntimeError):
+    """어댑터 쪽 실패의 공통 부모. 입구(gm.py·프로그램)는 이것 하나로 잡아 사람 말로 보여 준다."""
+
+
+class StaleState(AdapterError):
     """읽은 뒤 누군가(대개 게임 안 모드 화면) 상태를 바꿨다. 그대로 쓰면 그 변경이 지워진다."""
 
 
-class MissingStateFile(RuntimeError):
+class MissingStateFile(AdapterError):
     pass
 
 
-class WriteMismatch(RuntimeError):
+class WriteMismatch(AdapterError):
     def __init__(self, msg: str, backup_dir: Path, restored: bool):
         super().__init__(msg)
         self.backup_dir = backup_dir
@@ -79,6 +83,24 @@ class GameAdapter:
     def _write_state(self, new: State) -> None:
         raise NotImplementedError
 
+    def normalize(self, s: State) -> State:
+        """비교 전에 맞출 모양. 로드 순서가 없는 게임(문명 6)은 정렬한다. 기본은 그대로(순서가 뜻이 있다)."""
+        return s
+
+    # --- 공통 도우미 ---
+    def find(self, token: str, mods: list[Mod] | None = None) -> list[Mod]:
+        """사람이 친 이름표(게임 식별자 또는 창작마당 번호)에 맞는 모드. 창작마당 항목 하나에 모드가 여럿일 수 있다."""
+        t = token.strip().lower()
+        return [m for m in (self.list_mods() if mods is None else mods)
+                if m.id.lower() == t or (m.workshop_id is not None and m.workshop_id == t)]
+
+    def with_changes(self, cur: State, enable: list[str] = (), disable: list[str] = ()) -> State:
+        """켜는 것은 끝에 붙이고(순서 있는 게임) 끄는 것은 뺀다. extra 는 그대로 둔다."""
+        off = set(disable)
+        active = [i for i in cur.active if i not in off]
+        active += [i for i in dict.fromkeys(enable) if i not in active and i not in off]
+        return self.normalize(State(active, dict(cur.extra)))
+
     # --- 기본값은 catalog.json 에서 ---
     def config_files(self) -> list[Path]:
         return list(self.game.config_files)
@@ -92,6 +114,7 @@ class GameAdapter:
     # --- 고정된 순서 ---
     def write_state(self, new: State, reason: str, *, expected: State) -> Path:
         """expected: 화면에 보여 주고 바꾸기 시작한 그 상태. 지금 상태가 이것과 다르면 쓰지 않는다."""
+        new = self.normalize(new)
         with lock.game_lock(self.slug):
             try:
                 b = self._write_locked(new, reason, expected)

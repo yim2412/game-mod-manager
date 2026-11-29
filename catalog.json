@@ -1,5 +1,5 @@
 {
-  "_설명": "게임별 모드 지식. 손으로 관리한다. 스캔 결과(state/games.json)와 달리 커밋 대상이다. 경로 자리표시자: {steam_common} {documents} {userprofile} {locallow} {appdata}. exe: 실행 중이면 쓰기를 막을 프로세스. config_files·save_dirs: 모드 상태를 바꾸기 전에 백업할 것(파일이든 폴더든 된다).",
+  "_설명": "게임별 모드 지식. 손으로 관리한다. 스캔 결과(state/games.json)와 달리 커밋 대상이다. 경로 자리표시자: {steam_common} {documents} {userprofile} {locallow} {localappdata} {appdata}. exe: 실행 중이면 쓰기를 막을 프로세스. config_files·save_dirs: 모드 상태를 바꾸기 전에 백업할 것(파일이든 폴더든 된다).",
   "anticheat_no_mods": {
     "_설명": "커널 안티치트·온라인 전용. 파일을 건드리면 계정 정지 위험이 있어 모드를 다루지 않는다.",
     "578080": "PUBG: BATTLEGROUNDS",
@@ -27,9 +27,9 @@
       "meta": "civ6",
       "exe": ["CivilizationVI.exe", "CivilizationVI_DX12.exe"],
       "local_mod_dirs": ["{documents}/My Games/Sid Meier's Civilization VI/Mods"],
-      "config_files": ["{documents}/My Games/Sid Meier's Civilization VI/Mods.sqlite"],
+      "config_files": ["{localappdata}/Firaxis Games/Sid Meier's Civilization VI/Mods.sqlite"],
       "save_dirs": ["{documents}/My Games/Sid Meier's Civilization VI/Saves"],
-      "load_config": "{documents}/My Games/Sid Meier's Civilization VI/Mods.sqlite"
+      "load_config": "{localappdata}/Firaxis Games/Sid Meier's Civilization VI/Mods.sqlite (선택된 모드 구성의 ModGroupItems.Disabled)"
     },
     "294100": {
       "slug": "rimworld",

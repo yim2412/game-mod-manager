@@ -52,6 +52,7 @@ def placeholders(steam: Path | None = None) -> dict[str, str]:
         "documents": str(documents_dir()),
         "userprofile": str(home),
         "locallow": str(home / "AppData" / "LocalLow"),
+        "localappdata": str(home / "AppData" / "Local"),
         "appdata": str(home / "AppData" / "Roaming"),
     }
 

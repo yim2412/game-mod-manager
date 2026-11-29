@@ -9,17 +9,22 @@
     python tools/gm.py unlink  <slug> <dev 폴더 이름>
     python tools/gm.py status  <slug>
     python tools/gm.py log     [slug] [-n 20]         # 최근 변경 기록
+    python tools/gm.py mods    <slug> [--source workshop]
+    python tools/gm.py enable  <slug> <ID...> [--yes]  # 기본은 미리 보기. ID 는 게임 식별자 또는 창작마당 번호
+    python tools/gm.py disable <slug> <ID...> [--yes]
 """
 
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scan_games  # noqa: E402
-from core import backup, catalog, fork, journal, lock, paths, running, safeio, settings  # noqa: E402
+import adapters  # noqa: E402
+from core import adapter, backup, catalog, fork, journal, lock, paths, running, safeio, settings  # noqa: E402
 
 
 def _game(slug: str) -> catalog.Game:
@@ -135,6 +140,63 @@ def cmd_status(a):
     return 0
 
 
+MARK = {True: "[켜짐]", False: "[꺼짐]", None: "[미정]"}
+
+
+def _label(m) -> str:
+    return f"{m.title or '(이름 없음)'}  ({m.id}{', 창작마당 ' + m.workshop_id if m.workshop_id else ''})"
+
+
+def cmd_mods(a):
+    g = _game(a.slug)
+    ad = adapters.get(g)
+    mods = ad.list_mods()
+    if a.source:
+        mods = [m for m in mods if m.source == a.source]
+    counts = {}
+    for m in sorted(mods, key=lambda m: (m.source, (m.title or "").lower())):
+        on = m.extra.get("enabled")
+        counts[on] = counts.get(on, 0) + 1
+        print(f"{MARK[on]} {m.source:<9} {_label(m)}")
+    print(f"[OK] {len(mods)}개 · 켜짐 {counts.get(True, 0)} · 꺼짐 {counts.get(False, 0)} · 미정 {counts.get(None, 0)}")
+    return 0
+
+
+def _toggle(a, on: bool):
+    g = _game(a.slug)
+    ad = adapters.get(g)
+    mods = ad.list_mods()
+    picked = []
+    for t in a.ids:
+        found = ad.find(t, mods)
+        if not found:
+            raise SystemExit(f"[FAIL] 그런 모드가 없다: {t}  (gm.py mods {g.slug} 로 목록을 보세요)")
+        picked += [m for m in found if m not in picked]
+    cur = ad.read_state()
+    ids = [m.id for m in picked]
+    new = ad.with_changes(cur, enable=ids if on else [], disable=[] if on else ids)
+    for m in picked:
+        print(f"  {MARK[m.extra.get('enabled')]} → {MARK[on]}  {_label(m)}")
+    if new == ad.normalize(cur):
+        print("[정보] 이미 그 상태다. 바꿀 것이 없다")
+        return 0
+    if not a.yes:
+        print("[정보] 미리 보기만 했다. 실제로 하려면 --yes (게임을 끈 상태에서)")
+        return 0
+    reason = a.reason or f"{'켜기' if on else '끄기'}: " + ", ".join(m.title or m.id for m in picked)
+    b = ad.write_state(new, reason, expected=cur)
+    print(f"[OK] 바꿨다. 바꾸기 전 백업: {b}")
+    return 0
+
+
+def cmd_enable(a):
+    return _toggle(a, True)
+
+
+def cmd_disable(a):
+    return _toggle(a, False)
+
+
 def cmd_log(a):
     es = journal.recent(a.slug, a.n)
     if not es:
@@ -158,12 +220,19 @@ def main(argv=None) -> int:
     s = sub.add_parser("unlink"); s.add_argument("slug"); s.add_argument("name"); s.set_defaults(f=cmd_unlink)
     s = sub.add_parser("status"); s.add_argument("slug"); s.set_defaults(f=cmd_status)
     s = sub.add_parser("log"); s.add_argument("slug", nargs="?"); s.add_argument("-n", type=int, default=20); s.set_defaults(f=cmd_log)
+    s = sub.add_parser("mods"); s.add_argument("slug"); s.add_argument("--source", choices=["official", "workshop", "local", "dev"]); s.set_defaults(f=cmd_mods)
+    for name, fn in (("enable", cmd_enable), ("disable", cmd_disable)):
+        s = sub.add_parser(name); s.add_argument("slug"); s.add_argument("ids", nargs="+", help="게임 식별자 또는 창작마당 번호")
+        s.add_argument("--yes", action="store_true"); s.add_argument("--reason"); s.set_defaults(f=fn)
     a = p.parse_args(argv)
     try:
         return a.f(a)
     except (catalog.UnknownGame, fork.ForkError, backup.BackupError, running.GameRunning, lock.Locked,
-            safeio.SafeIOError) as e:
+            safeio.SafeIOError, adapter.AdapterError) as e:
         print(f"[FAIL] {e.args[0] if e.args else e}")
+        return 1
+    except sqlite3.OperationalError as e:
+        print(f"[FAIL] 설정 DB 를 다른 프로그램(게임·런처)이 쓰고 있어 기다리다 멈췄다. 그 프로그램을 끄고 다시 하세요 ({e})")
         return 1
 
 

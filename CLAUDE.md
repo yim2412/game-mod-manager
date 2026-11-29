@@ -39,6 +39,9 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tests/test_scan.py` | 가짜 VDF·가짜 모드 폴더로 스캐너 검증 |
 | `tests/test_core.py` | 임시 폴더로 공통 틀·gm 명령 검증. 실제 `%APPDATA%`·게임을 건드리지 않는다 |
 | `tests/test_safety.py` | 쓰기 안전장치. 장치마다 "막지 않았으면 일어났을 일"을 먼저 단언한다 |
+| `tools/adapters/__init__.py` | 어댑터 등록표 `REGISTRY`·`get(game)`. gm.py 와 프로그램은 여기서만 찾는다 |
+| `tools/adapters/civ6.py` | 문명 6 (`Mods.sqlite` 의 선택된 모드 구성) |
+| `tests/test_civ6.py` | 진짜와 같은 표 구조의 가짜 `Mods.sqlite`(ID·이름은 지어냄)로 어댑터·gm 명령 검증 |
 | `tests/test_encoding_lint.py` | `encoding` 없는 `open`·`read_text`·`subprocess(text=True)` 를 AST 로 찾아 실패시킨다 |
 | `state/` | 스캔 결과. **git 제외**(이 PC 의 경로·목록) |
 | `games/<slug>/` | 관리를 시작한 게임만: `README.md`(방식·기록·겪은 문제), 수정본 목록 |
@@ -52,7 +55,8 @@ python tools/scan_games.py          # 스캔 + 요약, [OK]/[FAIL]
 python tools/gm.py status rimworld   # 실행 여부·백업 대상 존재·백업/수정본 수
 python tools/gm.py log               # 최근 변경 기록(무엇을 언제 왜)
 python -m unittest discover -s tests
-node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 95개 약 4분 30초, 92개 잡힘(2026-11-29 묶음 1 실측)
+python tools/gm.py mods civ6         # 모드 목록과 켜짐/꺼짐/미정. enable/disable 은 기본 미리 보기, --yes 로 실제
+node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 108개 약 10분, 105개 잡힘(2026-11-29 문명 6 어댑터 뒤 실측)
                                      # 몇 분을 넘기면 무한 루프 변이다 — 끝난 뒤 남은 python 이 없는지 본다(아래)
                                      # 못 잡는 3개(gm.py:53·70, scan_games.py:248)는 출력 전용이라 일부러 둔다
                                      # 남은 시간 표시는 믿지 않는다 — 변이마다 테스트 길이가 크게 달라 평균이 틀린다
@@ -116,16 +120,21 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 95개 
 - 새 게임을 관리 대상으로 넣을 때는 `catalog.json` 에 항목을 추가하고 `scan_games.py` 를 다시 돌린다.
   메타 형식이 새로우면 `META_FILES` 와 테스트에 한 줄씩 추가한다.
 
+## 게임별 사실 (어댑터가 기대는 것, 실측)
+
+**문명 6** (2026-11-29): `%LOCALAPPDATA%\Firaxis Games\Sid Meier's Civilization VI\Mods.sqlite`(문서 폴더가 아니다 — catalog 가 틀렸었다).
+모드 195개(공식 42·창작마당 153). 켜짐은 '모드 구성'(`ModGroups`) 마다 `ModGroupItems.Disabled`, 게임이 쓰는 건 `Selected=1` 하나.
+`Enabled` 열은 없다. 어느 구성에도 없는 모드(새로 받은 것)는 **미정** — 켤 때만 항목을 만들고 끌 때는 그대로 둔다(게임이 정한다).
+로드 순서는 사용자가 안 정한다 → 정렬해 비교. 공식 DLC 이름은 이 DB 에 번역이 없어 `LOC_` 태그를 다듬어 보여 준다.
+복사본에서 끄기·켜기 각각 `ModGroupItems` 1줄만 바뀌고, 되켜면 27개 표 전체가 처음과 같았다.
+
 ## 다음 할 일 (살아 있는 계획은 여기 한 곳)
 
 사용자가 정한 순서: **문명 6 → 빅토리아 3** (2026-11-29). 방식: 읽기만 → 진짜 DB 복사본에 쓰기 → 백업 후 진짜 파일(사용자가 게임에서 확인).
 
-1. **문명 6 어댑터**
-   - `catalog.json` 경로가 틀렸다: `Mods.sqlite` 는 문서 폴더가 아니라 `%LOCALAPPDATA%\Firaxis Games\Sid Meier's Civilization VI\` 에 있다
-     (모드 195개). `{localappdata}` 자리표시자를 추가한다.
-   - 켜짐 상태가 어디 있는지 확인: `ModGroups`(3행)·`ModGroupItems`(573행). `Enabled` 열은 없다.
-   - 게임이 시작할 때 DB 를 다시 스캔한다. 쓴 값이 다음 실행 뒤에도 남는지 실제로 본다.
-   - 어댑터 등록표는 이때 같이(어댑터가 하나면 dict 한 줄). `gm.py mods`·`enable`·`disable`.
+1. **문명 6: 진짜 파일 첫 쓰기 — 사용자 차례.** 어댑터·명령·복사본 확인은 끝났다(아래 "게임별 사실"). 남은 것: 사용자가
+   `gm.py mods civ6` 목록이 게임 화면과 같은지 보고, 바꿀 모드 하나를 골라 `--yes` → 게임을 켜서 반영됐는지, **게임이 시작하며
+   DB 를 다시 스캔한 뒤에도 남는지** 확인.
 2. **빅토리아 3 어댑터**: `launcher-v2.sqlite` 의 `playsets_mods`(`enabled`·`position`, 플레이셋 1개, 40개 중 32개 켜짐)와
    게임이 실제로 읽는 `content_load.json` 을 함께 쓴다. 두 파일은 함께 원자적일 수 없다 → 실패 시 되돌리기가 맡는다.
    **Paradox 런처 프로세스도 `exe` 에 넣는다**(켜져 있으면 DB 를 덮어쓴다). 프로세스 이름은 런처를 켜고 실측.
