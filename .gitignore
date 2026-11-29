@@ -19,3 +19,4 @@ build/
 
 # 수정본(남의 모드 사본)은 %APPDATA%\게임관리\dev 에 둔다. 공개 저장소라 여기 생기면 막는다
 dev/
+apps/gamemgr/app_icon.png

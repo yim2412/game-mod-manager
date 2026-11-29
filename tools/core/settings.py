@@ -41,3 +41,8 @@ STEAM_SUBSCRIBE_TIMEOUT_S = 1800   # 전체 상한. 큰 모드 여럿이면 오�
 STEAM_STALL_S = 180                # 받은 양이 이만큼 안 늘면 그 모드는 멈춘 것으로 본다
 STEAM_POLL_S = 0.25                # 상태를 읽는 간격
 STEAM_DLL_DEPTH = 4                # 게임 폴더 안 steam_api64.dll 을 찾는 깊이(문명 6: Base/Binaries/Win64Steam)
+
+# 새 버전 확인(updatecheck) — 공개 릴리스 번호만 읽는다
+UPDATE_FILE = "update.json"        # 앱 데이터 아래. 마지막 확인 시각과 결과(하루 한 번만 묻는다)
+UPDATE_EVERY_S = 24 * 3600
+UPDATE_TIMEOUT_S = 5               # 프로그램이 늦게 뜨지 않게 짧게(작업 스레드에서 돈다)

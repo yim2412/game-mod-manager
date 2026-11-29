@@ -400,6 +400,43 @@ class WindowSmoke(Civ6Base):
         self.assertEqual(colors["실패: 막힘"], theme.BAD)
         self.assertNotEqual(colors["성공"], theme.BAD)
 
+    # ---------- 새 버전 확인 ----------
+    def test_update_button_only_when_newer(self):
+        import updatecheck as uc
+        from PySide6.QtGui import QDesktopServices
+        self.assertFalse(self.w.update_btn.isVisibleTo(self.w))
+        for r in (uc.Result(uc.UNKNOWN), uc.Result(uc.LATEST, "v0.3.0")):
+            self.w.start_update_check(lambda r=r: r)
+            self.wait(lambda: not self.w._upd.isRunning())
+            self.app.processEvents()
+            self.assertFalse(self.w.update_btn.isVisibleTo(self.w))
+        self.assertEqual(self.asked, [])                                    # 켤 때는 아무 창도 안 띄운다
+        new = uc.Result(uc.NEWER, "v9.0.0", "https://github.com/yim2412/game-mod-manager/releases/tag/v9.0.0")
+        self.w.start_update_check(lambda: new)
+        self.wait(lambda: self.w.update_btn.isVisibleTo(self.w))
+        self.assertEqual(self.w.update_btn.text(), "새 버전 v9.0.0 받기")
+        opened = []
+        with Patch(QDesktopServices, "openUrl", staticmethod(lambda u: opened.append(u.toString()))):
+            self.w.update_btn.click()
+        self.assertEqual(opened, [new.url])
+
+    def test_manual_update_check_answers(self):
+        import updatecheck as uc
+        from PySide6.QtGui import QDesktopServices
+        for r, word in [(uc.Result(uc.LATEST, "v0.3.0"), "최신 버전"), (uc.Result(uc.UNKNOWN), "확인하지 못했습니다")]:
+            self.w.start_update_check(lambda r=r: r, force=True)
+            self.wait(lambda: not self.w._upd.isRunning() and any(word in x for x in self.asked))
+        opened = []
+        with Patch(QDesktopServices, "openUrl", staticmethod(lambda u: opened.append(u.toString()))):
+            self.w.start_update_check(lambda: uc.Result(uc.NEWER, "v9.0.0", uc.RELEASES_URL), force=True)
+            self.wait(lambda: opened != [])
+        self.assertTrue(any("v9.0.0" in q or "새 버전" in q for q in self.questions))
+
+        def boom():
+            raise RuntimeError("스레드 안 예외")
+        self.w.start_update_check(boom, force=True)                         # 예외도 조용히 '모름'
+        self.wait(lambda: not self.w._upd.isRunning() and sum("확인하지 못했습니다" in x for x in self.asked) == 2)
+
     # ---------- 프리셋 ----------
     def test_preset_dialog_save_copy_apply_delete(self):
         import preset_ui

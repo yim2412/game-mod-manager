@@ -87,6 +87,7 @@ def main(argv=None) -> int:
     w = MainWindow()
     w.show()
     w.show_first_notice()
+    w.start_update_check()
     return app.exec()
 
 

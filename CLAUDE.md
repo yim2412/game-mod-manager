@@ -47,6 +47,9 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tests/test_theme.py` | 색 숫자가 테마 밖에 없는지(검사기 자체도 먼저 잰다) · QSS 글꼴 없음 · 그림 파일과 spec 의 `assets` |
 | `tools/core/presets.py` · `apps/gamemgr/preset_ui.py` | **프리셋** = 이름 + 공유 코드 + 저장 시각(`%APPDATA%\게임관리\presets\<게임>.json`, safeio). 적용은 코드 넣기 창을 프리셋 코드로 채워 연다(같은 안전장치). 깨진 파일은 덮어쓰기 전 `.json.broken` |
 | `tests/test_presets.py` | 저장·덮어쓰기·삭제·이름 규칙·다른 게임 코드·깨진 파일 (창은 `test_app_smoke`) |
+| `apps/gamemgr/updatecheck.py` | **새 버전 확인**: GitHub 최신 릴리스 번호만 읽는다(하루 한 번, `update.json`). 실패는 UNKNOWN(최신이라 하지 않음). zip 배포라 자동 설치 없이 페이지만. 응답 속 주소가 우리 저장소가 아니면 열지 않는다. 시작 확인은 `main` 이 부른다(`--smoke` 는 안 부름 → 빌드가 인터넷에 안 나감) |
+| `tests/test_updatecheck.py` | 버전 비교·응답 해석·하루 한 번·실패 조용히·깨진 기록 (가짜 fetcher, 실제 GitHub 안 부름) |
+| `apps/gamemgr/make_icon.py` | 아이콘을 Qt 로 그린다(테마 색). 손으로 한 번 돌리고 `app_icon.ico` 를 커밋. 견본 png 는 git 제외 |
 | `apps/gamemgr/share_ui.py` | 코드 넣기 창(코드 확인 → 없는 모드 받기 → 적용). 둘 다 작업 스레드, 도는 중엔 닫지 않음 |
 | `tests/test_share.py` · `test_steamugc.py` | 공유 코드(가짜 모드·가짜 DB 두 게임) · 구독(가짜 Steam·가짜 시계·진짜 worker 프로세스에 쓸 수 없는 dll) |
 | `tools/core/fork.py` | 수정본 복사(`FORK.json`)·**기준 원본 `dev/<slug>/.bases/<이름>/`**·junction 걸기/풀기·원본이 더 새로운지 |
@@ -265,8 +268,7 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 | 항목 | 도입 조건 |
 |---|---|
 | 프로그램: 빅토리아 3 순서 바꾸기(끌어 옮기기) | 첫 판을 써 본 뒤 사용자가 원할 때. 어댑터는 이미 순서를 받는다(`State.active` 순서) |
-| 프로그램: 업데이트 알림·수정본 관리 화면 | 그 기능을 명령으로 실제로 쓰기 시작한 뒤 (프로필 화면은 프리셋으로 만들었다, 0.4.0) |
-| 업데이트 알림(새 릴리스 확인) | 두 번째 릴리스를 낼 때. 피파 `updatecheck.py` 참고 |
+| 프로그램: 수정본 관리 화면 | 그 기능을 명령으로 실제로 쓰기 시작한 뒤 (프로필 화면은 프리셋, 업데이트 알림은 updatecheck 로 만들었다, 0.4.0) |
 | 설치 파일(Inno Setup) | zip 으로 받는 게 불편하다는 말이 나올 때. 피파 `.iss` 참고(BOM·AppId 고정) |
 | 모드 활성 상태 읽기 (ModsConfig.xml·mods.json·modsettings.lua 등) | 그 게임의 정리를 실제로 시작할 때, 게임별로 |
 | 창작마당 이름·업데이트 조회 (Steam Web API) | 로컬 메타에 이름이 없는 항목이 관리에 걸릴 때. 키가 필요하고 캐시 우선 |

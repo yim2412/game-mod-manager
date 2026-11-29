@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor, QFont
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QSplitter, QTableWidget,
                                QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
@@ -16,8 +16,9 @@ import share_ui
 import theme
 import translate_ui
 import translation
+import updatecheck
 from translate import names
-from version import VERSION
+from version import RELEASES_URL, VERSION
 from widgets import NoScrollComboBox
 from workers import Runner
 
@@ -65,7 +66,15 @@ class MainWindow(QMainWindow):
         settings_menu = self.menuBar().addMenu("설정")
         settings_menu.addAction("번역 서비스…", self.show_translate_settings)
         help_menu = self.menuBar().addMenu("도움말")
+        help_menu.addAction("새 버전 확인…", lambda: self.start_update_check(force=True))
         help_menu.addAction("정보…", self.show_about)
+        self._upd = None
+        self._update_url = RELEASES_URL
+        self.update_btn = QPushButton("")
+        self.update_btn.setObjectName("primary")
+        self.update_btn.setVisible(False)
+        self.update_btn.clicked.connect(self.open_update_page)
+        self.statusBar().addPermanentWidget(self.update_btn)
         self.resize(1100, 720)
         self.runner = Runner(self)
         self.runner.busy_changed.connect(self._on_busy)
@@ -572,4 +581,36 @@ class MainWindow(QMainWindow):
                 e.ignore()
                 return
         self.runner.wait()
+        if self._upd is not None:
+            self._upd.wait()          # 새 버전 확인 스레드(시간 제한 5초)를 남겨 두고 닫으면 Qt 가 경고하며 죽는다
         e.accept()
+
+    # ---------- 새 버전 확인 ----------
+    def start_update_check(self, checker=None, *, force=False):
+        """켤 때 한 번(main 이 부른다 — 테스트는 가짜 checker 로). 하루 한 번만 실제로 묻는다(updatecheck)."""
+        if self._upd is not None and self._upd.isRunning():
+            return
+        checker = checker or (lambda: updatecheck.check(force=force))
+        self._upd = translate_ui.Call(lambda call: checker(), self)
+        self._upd.done.connect(lambda r: self._update_result(r, force))
+        self._upd.failed.connect(lambda e, tb: self._update_result(updatecheck.Result(updatecheck.UNKNOWN), force))
+        self._upd.start()
+
+    def _update_result(self, r, asked: bool):
+        if r.status == updatecheck.NEWER:
+            self._update_url = r.url
+            self.update_btn.setText(f"새 버전 {r.tag} 받기")
+            self.update_btn.setVisible(True)
+        if not asked:
+            return
+        if r.status == updatecheck.NEWER:
+            if QMessageBox.question(self, "새 버전", f"새 버전 {r.tag} 이 나왔습니다(지금 {VERSION}).\n받는 페이지를 열까요?") \
+                    == QMessageBox.StandardButton.Yes:
+                self.open_update_page()
+        elif r.status == updatecheck.LATEST:
+            QMessageBox.information(self, "새 버전", f"최신 버전입니다(v{VERSION}).")
+        else:
+            QMessageBox.information(self, "새 버전", "새 버전을 확인하지 못했습니다. 인터넷 연결을 확인해 주세요.")
+
+    def open_update_page(self):
+        QDesktopServices.openUrl(QUrl(self._update_url))
