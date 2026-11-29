@@ -400,6 +400,14 @@ class WindowSmoke(Civ6Base):
         self.assertEqual(colors["실패: 막힘"], theme.BAD)
         self.assertNotEqual(colors["성공"], theme.BAD)
 
+    def test_side_tables_show_full_time(self):
+        # 옛 판은 "2026-11-29 …" 로 잘려 몇 시인지 안 보였다(테마 시안을 찍다 발견)
+        journal.record("backup", "test-civ", reason="t")
+        self.w._refresh_side_tabs()
+        t = self.w.ltable
+        text = t.item(0, 0).text()
+        self.assertGreaterEqual(t.columnWidth(0), t.fontMetrics().horizontalAdvance(text))
+
     def test_put_code_does_nothing_while_checks_pending(self):
         import share_ui
         self.click("dddd-ws2", True)

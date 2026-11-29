@@ -40,6 +40,23 @@ def _item(text, align_center=False) -> QTableWidgetItem:
     return it
 
 
+def _style_table(t: QTableWidget) -> None:
+    """세 표(모드·백업·기록)가 같은 모양: 줄 높이·격자 없음·줄무늬·한 줄."""
+    t.verticalHeader().setVisible(False)
+    t.verticalHeader().setDefaultSectionSize(theme.ROW_H)
+    t.setShowGrid(False)
+    t.setAlternatingRowColors(True)
+    t.setWordWrap(False)
+
+
+def _fit_columns(t: QTableWidget, cols) -> None:
+    """내용 너비 + 여백. QSS ::item 여백은 줄 강조색을 덮어서 칸 너비로 준다(theme.CELL_PAD)."""
+    for col in cols:
+        t.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+        t.resizeColumnToContents(col)
+        t.setColumnWidth(col, t.columnWidth(col) + theme.CELL_PAD * 2)
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -170,11 +187,7 @@ class MainWindow(QMainWindow):
         self.table.setHorizontalHeaderLabels(["켜기", "순서", "이름", "출처", "창작마당", "바뀜 / 주의"])
         for col in (2, 5):   # 글이 왼쪽에 붙는 칸은 머리글도 왼쪽(가운데면 이름과 어긋나 보인다)
             self.table.horizontalHeaderItem(col).setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(theme.ROW_H)
-        self.table.setShowGrid(False)
-        self.table.setAlternatingRowColors(True)
-        self.table.setWordWrap(False)
+        _style_table(self.table)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
@@ -266,13 +279,8 @@ class MainWindow(QMainWindow):
             self.table.setItem(r, 5, _item(""))
             self._paint_row(r, m)
         self._filling = False
-        self._fit_columns()
+        _fit_columns(self.table, (0, 1, 3, 4))
         self._update_pending()
-
-    def _fit_columns(self):
-        for col in (0, 1, 3, 4):
-            self.table.resizeColumnToContents(col)
-            self.table.setColumnWidth(col, self.table.columnWidth(col) + theme.CELL_PAD * 2)
 
     def _paint_row(self, r, m):
         want, orig = self.view.want[m.id], m.extra.get("enabled")
@@ -410,7 +418,7 @@ class MainWindow(QMainWindow):
         v.addWidget(QLabel("모드를 바꿀 때마다 설정 파일과 세이브를 자동으로 백업합니다. 되돌리기 전에도 지금 상태를 한 번 더 백업합니다."))
         self.btable = QTableWidget(0, 4)
         self.btable.setHorizontalHeaderLabels(["만든 시각", "이유", "파일", "보존"])
-        self.btable.verticalHeader().setVisible(False)
+        _style_table(self.btable)
         self.btable.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.btable.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.btable.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -431,7 +439,7 @@ class MainWindow(QMainWindow):
         v = QVBoxLayout(w)
         self.ltable = QTableWidget(0, 4)
         self.ltable.setHorizontalHeaderLabels(["시각", "작업", "내용", "결과"])
-        self.ltable.verticalHeader().setVisible(False)
+        _style_table(self.ltable)
         self.ltable.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         v.addWidget(self.ltable, 1)
         return w
@@ -464,6 +472,8 @@ class MainWindow(QMainWindow):
             if not ok:
                 res.setForeground(QBrush(QColor(theme.BAD)))
             self.ltable.setItem(r, 3, res)
+        _fit_columns(self.btable, (0, 2, 3))
+        _fit_columns(self.ltable, (0, 1, 3))
 
     def _picked_backup(self):
         rows = self.btable.selectionModel().selectedRows()
