@@ -11,8 +11,10 @@ from . import settings
 
 def running_exes() -> set[str]:
     # tasklist 는 OEM 코드페이지로 출력한다(이 PC 65001, 보통 PC 949). 이름은 대개 ASCII 지만 명시한다.
+    # CREATE_NO_WINDOW: 창 없는 exe 에서 부르면 Windows 가 tasklist 용 콘솔 창을 잠깐 띄운다 — 클릭마다 깜빡였다(2026-11-29 사용자)
     out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True,
-                         encoding="oem", errors="replace", timeout=settings.TASKLIST_TIMEOUT_S, check=True).stdout
+                         encoding="oem", errors="replace", timeout=settings.TASKLIST_TIMEOUT_S, check=True,
+                         creationflags=subprocess.CREATE_NO_WINDOW).stdout
     return {row[0].lower() for row in csv.reader(io.StringIO(out)) if row}
 
 

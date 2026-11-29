@@ -157,6 +157,23 @@ class RunningTest(unittest.TestCase):
         finally:
             running.running_exes = orig
 
+    def test_tasklist_opens_no_console_window(self):
+        import subprocess
+        seen = {}
+        real = subprocess.run
+
+        def spy(*a, **k):
+            seen.update(k)
+            return real(*a, **k)
+
+        subprocess.run = spy
+        try:
+            running.running_exes()
+        finally:
+            subprocess.run = real
+        # 이 플래그가 없으면 창 없는 exe 에서 클릭할 때마다 콘솔 창이 깜빡인다
+        self.assertTrue(seen.get("creationflags", 0) & subprocess.CREATE_NO_WINDOW)
+
     def test_real_tasklist_sees_python(self):
         self.assertIn(Path(sys.executable).name.lower(), running.running_exes())
 
