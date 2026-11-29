@@ -154,11 +154,17 @@ def cmd_mods(a):
     if a.source:
         mods = [m for m in mods if m.source == a.source]
     counts = {}
-    for m in sorted(mods, key=lambda m: (m.source, (m.title or "").lower())):
+    notes = 0
+    for m in mods:  # 순서는 어댑터가 정한다(로드 순서가 있는 게임은 그 순서)
         on = m.extra.get("enabled")
         counts[on] = counts.get(on, 0) + 1
-        print(f"{MARK[on]} {m.source:<9} {_label(m)}")
-    print(f"[OK] {len(mods)}개 · 켜짐 {counts.get(True, 0)} · 꺼짐 {counts.get(False, 0)} · 미정 {counts.get(None, 0)}")
+        pos = m.extra.get("position")
+        print(f"{MARK[on]} {'' if pos is None else f'{pos + 1:>3}. '}{m.source:<9} {_label(m)}")
+        if m.extra.get("note"):
+            notes += 1
+            print(f"         [주의] {m.extra['note']}")
+    print(f"[OK] {len(mods)}개 · 켜짐 {counts.get(True, 0)} · 꺼짐 {counts.get(False, 0)} · 미정 {counts.get(None, 0)}"
+          + (f" · 주의 {notes}" if notes else ""))
     return 0
 
 

@@ -41,6 +41,8 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tests/test_safety.py` | 쓰기 안전장치. 장치마다 "막지 않았으면 일어났을 일"을 먼저 단언한다 |
 | `tools/adapters/__init__.py` | 어댑터 등록표 `REGISTRY`·`get(game)`. gm.py 와 프로그램은 여기서만 찾는다 |
 | `tools/adapters/civ6.py` | 문명 6 (`Mods.sqlite` 의 선택된 모드 구성) |
+| `tools/adapters/victoria3.py` | 빅토리아 3 (런처 플레이셋 DB + `content_load.json`, 로드 순서 유지) |
+| `tests/test_victoria3.py` | 가짜 런처 DB·`content_load.json` 으로 어댑터 검증 |
 | `tests/test_civ6.py` | 진짜와 같은 표 구조의 가짜 `Mods.sqlite`(ID·이름은 지어냄)로 어댑터·gm 명령 검증 |
 | `tests/test_encoding_lint.py` | `encoding` 없는 `open`·`read_text`·`subprocess(text=True)` 를 AST 로 찾아 실패시킨다 |
 | `state/` | 스캔 결과. **git 제외**(이 PC 의 경로·목록) |
@@ -56,7 +58,7 @@ python tools/gm.py status rimworld   # 실행 여부·백업 대상 존재·백�
 python tools/gm.py log               # 최근 변경 기록(무엇을 언제 왜)
 python -m unittest discover -s tests
 python tools/gm.py mods civ6         # 모드 목록과 켜짐/꺼짐/미정. enable/disable 은 기본 미리 보기, --yes 로 실제
-node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 108개 약 10분, 105개 잡힘(2026-11-29 문명 6 어댑터 뒤 실측)
+node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 114개 약 7분, 111개 잡힘(2026-11-29 빅토리아 3 어댑터 뒤 실측)
                                      # 몇 분을 넘기면 무한 루프 변이다 — 끝난 뒤 남은 python 이 없는지 본다(아래)
                                      # 못 잡는 3개(gm.py:53·70, scan_games.py:248)는 출력 전용이라 일부러 둔다
                                      # 남은 시간 표시는 믿지 않는다 — 변이마다 테스트 길이가 크게 달라 평균이 틀린다
@@ -128,16 +130,26 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 108개
 로드 순서는 사용자가 안 정한다 → 정렬해 비교. 공식 DLC 이름은 이 DB 에 번역이 없어 `LOC_` 태그를 다듬어 보여 준다.
 복사본에서 끄기·켜기 각각 `ModGroupItems` 1줄만 바뀌고, 되켜면 27개 표 전체가 처음과 같았다.
 
+**빅토리아 3** (2026-11-29): 기준은 런처 DB `launcher-v2.sqlite` 의 활성 플레이셋(`playsets.isActive=1`, 지금 1개 `1231232`,
+동기화 대상 아님 `syncState=NOT_ELIGIBLE`) `playsets_mods(enabled, position)`. 게임이 실제로 읽는 건 `content_load.json`
+(한 줄·공백 없음·BOM 없음, `enabledMods` 외에 `disabledDLC`·`enabledUGC`). 런처가 '플레이' 때 DB 에서 JSON 을 다시 만든다.
+- **로드 순서가 뜻이 있다.** 꺼진 모드를 켜면 원래 자리에서 켠다(공통 `with_changes` 는 맨 뒤에 붙여서 어댑터가 덮어쓴다).
+- 런처 `Paradox Launcher.exe`(`%LOCALAPPDATA%\Programs\Paradox Interactive\launcher\launcher-v2.<버전>\`)·게임 폴더 `dowser.exe` 도
+  실행 중 검사 대상. 런처를 실제로 켜서 프로세스 이름을 본 것은 아니다(파일만 확인).
+- **어긋남이 하나 있었다:** `SRB+T&R Compatch`(40번째) 가 DB 에선 켜짐인데 JSON 에는 없다. 두 파일 수정 시각이 같아(8월 16일 09:14)
+  이유를 모른다. 어댑터로 한 번 쓰면 DB 기준으로 JSON 을 다시 만들어 **이 모드가 들어간다**(복사본에서 확인). `gm.py mods` 가 `[주의]` 로 보여 준다.
+- 복사본에서 끄기는 `playsets_mods` 1줄만 바뀌고, 되켜면 DB 표 전체가 처음과 같았다.
+
 ## 다음 할 일 (살아 있는 계획은 여기 한 곳)
 
 사용자가 정한 순서: **문명 6 → 빅토리아 3** (2026-11-29). 방식: 읽기만 → 진짜 DB 복사본에 쓰기 → 백업 후 진짜 파일(사용자가 게임에서 확인).
 
-1. **문명 6: 진짜 파일 첫 쓰기 — 사용자 차례.** 어댑터·명령·복사본 확인은 끝났다(아래 "게임별 사실"). 남은 것: 사용자가
+1. **문명 6: 진짜 파일 첫 쓰기 — 사용자 차례.** 어댑터·명령·복사본 확인은 끝났다(위 "게임별 사실"). 남은 것: 사용자가
    `gm.py mods civ6` 목록이 게임 화면과 같은지 보고, 바꿀 모드 하나를 골라 `--yes` → 게임을 켜서 반영됐는지, **게임이 시작하며
    DB 를 다시 스캔한 뒤에도 남는지** 확인.
-2. **빅토리아 3 어댑터**: `launcher-v2.sqlite` 의 `playsets_mods`(`enabled`·`position`, 플레이셋 1개, 40개 중 32개 켜짐)와
-   게임이 실제로 읽는 `content_load.json` 을 함께 쓴다. 두 파일은 함께 원자적일 수 없다 → 실패 시 되돌리기가 맡는다.
-   **Paradox 런처 프로세스도 `exe` 에 넣는다**(켜져 있으면 DB 를 덮어쓴다). 프로세스 이름은 런처를 켜고 실측.
+2. **빅토리아 3: 진짜 파일 첫 쓰기 — 사용자 차례.** 어댑터·복사본 확인은 끝났다(위 "게임별 사실"). 먼저 사용자가 정할 것:
+   어긋난 `SRB+T&R Compatch` 를 게임 파일에 넣어도 되는지(런처 DB 대로 켤지, 런처에서도 끌지). 그다음 런처를 켜서 프로세스 이름
+   (`Paradox Launcher.exe`)이 실제로 그런지와, 쓴 순서가 런처 화면에 그대로 보이는지 확인.
 3. 수정본을 처음 만들 때: 게임별 ID 바꾸기(어댑터가 끼어드는 자리)를 그때 만든다.
 
 ## 나중에 (필요가 생기면 도입)

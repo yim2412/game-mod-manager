@@ -5,9 +5,11 @@ from __future__ import annotations
 from core import adapter, catalog
 
 from .civ6 import Civ6Adapter
+from .victoria3 import Victoria3Adapter
 
 REGISTRY: dict[str, type[adapter.GameAdapter]] = {
     "civ6": Civ6Adapter,
+    "victoria3": Victoria3Adapter,
 }
 
 

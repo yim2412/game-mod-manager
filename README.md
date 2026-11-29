@@ -36,7 +36,7 @@ python -m unittest discover -s tests
 | `python tools/gm.py disable <게임> <ID>` | 모드를 끕니다. `--yes`가 필요한 것은 같습니다 |
 
 `<ID>`에는 `mods` 목록 괄호 안의 식별자나 창작마당 번호를 씁니다.
-켜고 끄기는 지금 문명 6만 됩니다.
+켜고 끄기는 지금 문명 6과 빅토리아 3에서 됩니다. 빅토리아 3은 Paradox 런처도 꺼져 있어야 합니다.
 
 `<게임>`에는 `rimworld` 같은 이름이나 Steam 앱 번호를 씁니다. 목록은 `catalog.json`에 있습니다.
 게임이 켜져 있으면 되돌리기를 거부합니다. 켜진 채로 바꾸면 게임이 끝날 때 덮어쓰기 때문입니다.

@@ -89,7 +89,7 @@ class Civ6Adapter(adapter.GameAdapter):
                 enabled = None if row not in disabled else not disabled[row]
                 out.append(Mod(id=mod_id, title=names.get(row), source=src, path=Path(path or ""), workshop_id=wid,
                                extra={"enabled": enabled}))
-        return out
+        return sorted(out, key=lambda m: (m.source, (m.title or "").lower()))  # 로드 순서가 없으니 보기 좋게
 
     def read_state(self) -> State:
         with safeio.sqlite_ro(self.db()) as c:
