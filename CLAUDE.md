@@ -55,6 +55,8 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tests/test_translate.py` | 위 전부. 가짜 번역기로 기호 누락·하루 한도·키 오류·멈춤·이어하기까지 |
 | `tools/translate/civ6.py` | 문명 6 문구 읽기(XML `LocalizedText`/`BaseGameText`/`EnglishText`, 속성·자식 둘 다, SQL `INSERT`), 그 modinfo 가 부르는 파일만 · 깨진 문구 파일도 줄 단위로 읽음 · 번역 모드(`Mods\gamemgr_ko_<ModId>`, ModId 는 원본에서 uuid5, LoadOrder 10000) |
 | `tests/test_civ6_text.py` | 위 전부 + 공식 용어집(문명 6) + 번역 상태 |
+| `tools/translate/names.py` | **모드 이름을 한국어로 보기(사용자가 실제로 원한 것)**. 번역 기억 `Memory(<게임>, "_names")`(키=모드 id, 원문=지금 이름 → 이름이 바뀌면 다시), 문명 6 공식 DLC 는 게임 공식 한국어(태그) |
+| `tests/test_names.py` | 이름 고르기(공식 태그를 실제로 찾은 것만 빼기)·공식 이름·이름 바뀜·이름 번역 작업 |
 | `tools/translate/games.py` | 게임별 번역 규칙 표(모듈·기호·용어집·모드 경로 모양) — 화면과 명령이 같은 표 |
 | `tools/translate/manual.py` | **대화로 번역**(사용자 PC: Claude Code 가 직접, API 결제 없음). 내보내기(문구마다 ⟦n⟧ → 원래 기호 표) · 가져오기(같은 기호 검사, 고쳐 넣기 가능) |
 | `tools/translate/gemini.py` | Gemini(키는 헤더 `x-goog-api-key`, `generateContent`). 모델 이름을 박지 않고 목록에서 고름(flash-lite 최신 정식판) · 오류 → 사람 말(하루 한도/잠깐/키/모델) |
@@ -92,6 +94,8 @@ python tools/gm.py status rimworld   # 실행 여부·백업 대상 존재·백�
 python tools/gm.py log               # 최근 변경 기록(무엇을 언제 왜)
 python -m unittest discover -s tests
 python tools/gm.py mods civ6         # 모드 목록과 켜짐/꺼짐/미정. enable/disable 은 기본 미리 보기, --yes 로 실제
+python tools/gm.py names-export civ6 # 한국어 이름이 없는 모드 이름 → …\translations\civ6\_names.todo.json (대화로 번역)
+python tools/gm.py names-import civ6 <이름.json>   # {모드 id: 한국어 이름} → 목록에 한국어로 보인다
 python tools/gm.py tr-list victoria3 # 번역이 필요한 모드(켜진 다른 한국어 번역 모드가 주는 키는 뺀 수)
 python tools/gm.py tr-export victoria3 <ID> [--limit N --offset N] [--redo]   # 대화로 번역할 문구 → %APPDATA%\게임관리\translations\…\<모드>.todo.json
 python tools/gm.py tr-import victoria3 <ID> <번역.json>   # {키: 번역} → 기호 검사 → 번역 기억 → 번역 모드 쓰기
@@ -215,6 +219,10 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 **릴리스 절차**: `release.py` → CHANGELOG 날짜 커밋·푸시 → `gh release create v<버전> dist/<zip> --target main --notes-file dist/release-notes.md`
 → `gh release download` 로 받아 sha256 대조. 원격이 붙었으니 완결 단위마다 푸시한다.
 
+0. **사용자가 원한 것은 "모드 이름을 한국어로 보기" 였다(2026-11-29 19시 정정).** 모드 **내용** 번역으로 잘못 알아듣고 1~3단계를
+   만들었다 — 기억·기호 검사·대화 번역·Gemini 가 그대로 쓰여서 이름 기능은 작았다. 지금 두 게임 이름 전부 한국어(빅토리아 3 43/44,
+   문명 6 194/195, 남은 하나씩은 원래 한국어). 다른 사람은 [이름 번역…](Gemini). **"번역" 칸·[번역…](내용 번역)은 남겨 둘지 사용자에게 물을 것.**
+   교훈: 기능 이름이 넓을 때(번역) 무엇을 번역하는지 첫 질문에서 확인한다.
 1. **번역(0.2.0)** — 설계 합의(2026-11-29): 각자 키, Gemini 먼저(Flash-Lite 기본), 빅토리아 3 먼저, 직접 고치는 화면은 나중.
    - 끝: 1단계(문구·기호·기억·용어집·번역 모드) · 2단계(Gemini·HTTP·키 암호화·설정) · 3단계(화면: 설정 창, "번역" 칸, [번역…]).
      진짜 빅토리아 3 모드 44개 번역 상태: 번역 필요 23 · 필요 없음 21(0.57초).

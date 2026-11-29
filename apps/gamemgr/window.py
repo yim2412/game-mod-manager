@@ -13,6 +13,7 @@ from model import adapter, backup  # 같은 core 모듈(경로는 model 이 잡�
 import notice
 import translate_ui
 import translation
+from translate import names
 from version import VERSION
 from widgets import NoScrollComboBox
 from workers import Runner
@@ -49,6 +50,7 @@ class MainWindow(QMainWindow):
         self.view: GameView | None = None
         self.tr: dict = {}          # 모드 id → translation.ModTr (번역을 지원하는 게임만)
         self.covered: dict = {}     # 켜진 다른 번역 모드가 이미 주는 키 → 모드 이름
+        self.names: dict = {}       # 모드 id → 한국어 이름(목록에 보여 줄 것)
         self.entry = None
         self._close_pending = False
         self._filling = False
@@ -123,6 +125,10 @@ class MainWindow(QMainWindow):
         self.translate_btn = QPushButton("번역…")
         self.translate_btn.setToolTip("고른 모드의 한국어 번역 모드를 만듭니다(설정 → 번역 서비스 에서 키를 먼저 넣어 주세요)")
         self.translate_btn.clicked.connect(self.translate_selected)
+        self.names_btn = QPushButton("이름 번역…")
+        self.names_btn.setToolTip("목록의 모드 이름을 한국어로 번역합니다(설정 → 번역 서비스 의 키를 씁니다)")
+        self.names_btn.clicked.connect(self.translate_names)
+        top.addWidget(self.names_btn)
         top.addWidget(self.translate_btn)
         top.addWidget(self.reload_btn)
         v.addLayout(top)
@@ -182,12 +188,12 @@ class MainWindow(QMainWindow):
             v = GameView(game)
             v.load()
             cov = translation.covered_keys(game, v.mods) if game.slug in translation.SUPPORTED else {}
-            return v, v.running(), translation.statuses(game, v.mods, cov), cov
+            return v, v.running(), translation.statuses(game, v.mods, cov), cov, names.korean_names(game, v.mods)
 
         self.runner.submit(load, done=self._loaded, failed=self._failed)
 
     def _loaded(self, result):
-        self.view, on, self.tr, self.covered = result
+        self.view, on, self.tr, self.covered, self.names = result
         self.run_label.setText(f"● 실행 중: {', '.join(on)}" if on else "● 꺼져 있음")
         self.run_label.setStyleSheet("color: #c0392b;" if on else "color: #27ae60;")
         self.table.setColumnHidden(1, not self.view.has_order)
@@ -202,7 +208,8 @@ class MainWindow(QMainWindow):
 
     def _visible(self, m) -> bool:
         q = self.search.text().strip().lower()
-        if q and q not in (m.title or "").lower() and q != (m.workshop_id or "") and q not in m.id.lower():
+        if q and q not in (m.title or "").lower() and q not in self.names.get(m.id, "").lower() \
+                and q != (m.workshop_id or "") and q not in m.id.lower():
             return False
         f = self.filter.currentText()
         want, orig = self.view.want[m.id], m.extra.get("enabled")
@@ -223,7 +230,10 @@ class MainWindow(QMainWindow):
             self.table.setItem(r, 0, chk)
             pos = m.extra.get("position")
             self.table.setItem(r, 1, _item("" if pos is None else pos + 1, True))
-            self.table.setItem(r, 2, _item(m.title or "(이름 없음)"))
+            ko = self.names.get(m.id)
+            name = _item(ko or m.title or "(이름 없음)")
+            name.setToolTip(f"원래 이름: {m.title}" if ko else "")   # 한국어로 보일 때 원래 이름은 마우스를 올리면
+            self.table.setItem(r, 2, name)
             self.table.setItem(r, 3, _item({"workshop": "창작마당", "official": "공식", "local": "로컬"}.get(m.source, m.source)))
             self.table.setItem(r, 4, _item(m.workshop_id or ""))
             self.table.setItem(r, 5, _item(""))
@@ -274,6 +284,7 @@ class MainWindow(QMainWindow):
         m = self.selected_mod()
         t = self.tr.get(m.id) if m is not None else None
         self.translate_btn.setEnabled(not busy and t is not None and t.state in translation.TRANSLATABLE)
+        self.names_btn.setEnabled(not busy and self.view is not None)
 
     def selected_mod(self):
         if self.view is None:
@@ -288,6 +299,20 @@ class MainWindow(QMainWindow):
     # ---------- 번역 ----------
     def show_translate_settings(self):
         translate_ui.SettingsDialog(self).exec()
+
+    def translate_names(self):
+        if self.view is None:
+            return
+        try:
+            job = translation.NamesJob(self.view.game, self.view.mods)
+        except Exception as e:
+            self._show_error("이름 번역을 준비하지 못했습니다", e, "")
+            return
+        if not job.plan.items:
+            QMessageBox.information(self, "이름 번역", "번역할 모드 이름이 없습니다(이미 한국어이거나 번역해 두었습니다).")
+            return
+        translate_ui.TranslateDialog(job, self).exec()
+        self.reload()
 
     def translate_selected(self):
         m = self.selected_mod()

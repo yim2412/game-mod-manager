@@ -278,6 +278,22 @@ class WindowSmoke(Civ6Base):
         self.assertEqual(opened, ["cccc-ws1"])
         self.wait(lambda: not self.w.runner.busy())                # 닫은 뒤 다시 불러온다
 
+    def test_korean_names_shown_searchable_with_original_tooltip(self):
+        from translate import names
+        mem = names.memory(self.game)
+        mem.put("dddd-ws2", "Two", "둘째 모드", "fake", "f")
+        mem.save()
+        self.w.reload()
+        self.wait(lambda: not self.w.runner.busy())
+        r = self.row_of("dddd-ws2")
+        self.assertEqual(self.w.table.item(r, 2).text(), "둘째 모드")
+        self.assertEqual(self.w.table.item(r, 2).toolTip(), "원래 이름: Two")
+        self.w.search.setText("둘째")                                      # 한국어 이름으로도 찾는다
+        self.assertEqual(self.w.table.rowCount(), 1)
+        self.w.search.setText("two")                                       # 원래 이름으로도("Two", "Two B")
+        self.assertEqual(self.w.table.rowCount(), 2)
+        self.assertIsNotNone(self.row_of("dddd-ws2"))
+
     def test_verify_without_selection_does_nothing(self):
         self.w._verify()
         self.assertFalse(self.w.runner.busy())

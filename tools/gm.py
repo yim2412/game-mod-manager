@@ -286,6 +286,34 @@ def cmd_tr_import(a):
     return 0 if not failed else 1
 
 
+def cmd_names_export(a):
+    from translate import games, manual, names
+    g = _game(a.slug)
+    mods = adapters.get(g).list_mods()
+    p = names.plan(g, mods)
+    out = Path(a.out) if a.out else names.memory(g).path.with_suffix(".todo.json")
+    terms = games.glossary_for(g, "english" if g.slug != "civ6" else "en_US")
+    path, n = manual.export(p.items, names.SRC_LANG, f"{g.slug} 모드 이름", terms, out)
+    print(f"[OK] 번역할 모드 이름 {n}개 → {path}")
+    return 0
+
+
+def cmd_names_import(a):
+    import json
+    from translate import games, manual, names
+    g = _game(a.slug)
+    mods = adapters.get(g).list_mods()
+    data = json.loads(Path(a.answers).read_text(encoding="utf-8-sig"))
+    ok, failed, unknown = manual.import_answers(data.get("items", data), names.entries(mods, names.official_tags(g)), names.memory(g),
+                                                games.for_game(g).pattern)
+    for k, why in list(failed.items())[:20]:
+        print(f"  [FAIL] {k}: {why}")
+    if unknown:
+        print(f"  [주의] 지금 목록에 없는 모드 {len(unknown)}개는 넣지 않았다: {', '.join(unknown[:5])}")
+    print(f"[{'OK' if not failed else '주의'}] 모드 이름 넣음 {ok} · 뺌 {len(failed)} · 한국어 이름 지금 {len(names.korean_names(g, mods))}/{len(mods)}")
+    return 0 if not failed else 1
+
+
 def cmd_log(a):
     es = journal.recent(a.slug, a.n)
     if not es:
@@ -318,6 +346,8 @@ def main(argv=None) -> int:
     s.add_argument("--offset", type=int, default=0); s.add_argument("--out"); s.add_argument("--redo", action="store_true")
     s.set_defaults(f=cmd_tr_export)
     s = sub.add_parser("tr-import"); s.add_argument("slug"); s.add_argument("id"); s.add_argument("answers"); s.set_defaults(f=cmd_tr_import)
+    s = sub.add_parser("names-export"); s.add_argument("slug"); s.add_argument("--out"); s.set_defaults(f=cmd_names_export)
+    s = sub.add_parser("names-import"); s.add_argument("slug"); s.add_argument("answers"); s.set_defaults(f=cmd_names_import)
     a = p.parse_args(argv)
     try:
         return a.f(a)

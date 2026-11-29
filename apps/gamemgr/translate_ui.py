@@ -222,7 +222,9 @@ class TranslateDialog(QDialog):
         lines = [f"이번에 번역 {r.ok}개" + (f", 기호가 맞지 않아 원문으로 둔 것 {r.failed}개(다음에 다시 시도)" if r.failed else "")]
         if r.stopped:
             lines.append(r.stopped)
-        if r.out_dir:
+        if getattr(self.job, "names", False):
+            lines.append(f"목록에 한국어 이름 {r.total_translated}개가 보입니다(창을 닫으면 새로 고칩니다).")
+        elif r.out_dir:
             lines.append(f"번역 모드에 {r.total_translated}개를 담았습니다: {r.out_dir.name}")
             lines.append("런처를 켜서 번역 모드를 원본 바로 뒤에 켜 주세요.")
         self.status.setText("\n".join(lines))

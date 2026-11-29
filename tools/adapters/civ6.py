@@ -66,6 +66,12 @@ class Civ6Adapter(adapter.GameAdapter):
             raise Civ6Error("같은 ModId 가 둘 이상이다 — 어느 쪽을 켤지 정할 수 없다")
         return ids
 
+    @staticmethod
+    def _name_tags(c) -> dict[int, str]:
+        """이름이 LOC_ 태그인 모드(공식 DLC 등) — 게임 공식 한국어 이름을 찾는 열쇠."""
+        return {r: v for r, v in c.execute("select ModRowId, Value from ModProperties where Name='Name'")
+                if isinstance(v, str) and v.startswith("LOC_")}
+
     def _names(self, c) -> dict[int, str]:
         props = dict(c.execute("select ModRowId, Value from ModProperties where Name='Name'"))
         loc = {}
@@ -82,13 +88,17 @@ class Civ6Adapter(adapter.GameAdapter):
             gid, _ = self._selected(c)
             disabled = dict(c.execute("select ModRowId, Disabled from ModGroupItems where ModGroupRowId=?", (gid,)))
             names = self._names(c)
+            tags = self._name_tags(c)
             out = []
             for row, mod_id, path in c.execute(
                     "select m.ModRowId, m.ModId, s.Path from Mods m left join ScannedFiles s using(ScannedFileRowId) order by m.ModRowId"):
                 src, wid = _source(path)
                 enabled = None if row not in disabled else not disabled[row]
+                extra = {"enabled": enabled}
+                if row in tags:
+                    extra["name_tag"] = tags[row]
                 out.append(Mod(id=mod_id, title=names.get(row), source=src, path=Path(path or ""), workshop_id=wid,
-                               extra={"enabled": enabled}))
+                               extra=extra))
         return sorted(out, key=lambda m: (m.source, (m.title or "").lower()))  # 로드 순서가 없으니 보기 좋게
 
     def read_state(self) -> State:

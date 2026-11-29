@@ -112,6 +112,29 @@ class JobResult:
     total_translated: int
 
 
+class NamesJob:
+    """목록에 보일 모드 이름을 한국어로(사용자가 원한 것). Job 과 같은 모양이라 같은 번역 창을 쓴다."""
+
+    names = True
+
+    def __init__(self, game: catalog.Game, mods):
+        from translate import names as tn
+        self._tn = tn
+        self.game, self.mods = game, list(mods)
+        self.title = "모드 이름"
+        self.plan = tn.plan(game, self.mods)
+
+    def summary(self) -> str:
+        p = self.plan
+        return f"번역할 모드 이름 {len(p.items)}개 · 요청 {p.requests}번 (이미 한국어이거나 번역해 둔 이름은 빼고)"
+
+    def run(self, provider, progress=None, stop=None, sleep=None) -> JobResult:
+        gl = games.glossary_for(self.game, "en_US" if self.game.slug == "civ6" else "english")
+        kw = {} if sleep is None else {"sleep": sleep}
+        r = engine.run(self.plan, provider, self._tn.memory(self.game), gl, progress=progress, stop=stop, **kw)
+        return JobResult(r.ok, r.failed, r.stopped, None, len(self._tn.korean_names(self.game, self.mods)))
+
+
 class Job:
     def __init__(self, game: catalog.Game, mod, covered: dict[str, str] | None = None):
         self.game = game

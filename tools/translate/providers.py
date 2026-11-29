@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 
-LANG_NAMES = {"english": "English", "simp_chinese": "Simplified Chinese", "german": "German", "french": "French",
+LANG_NAMES = {"auto": "the source language (detect it per string; names may be English, Chinese, Russian…)", "english": "English", "simp_chinese": "Simplified Chinese", "german": "German", "french": "French",
               "russian": "Russian", "polish": "Polish", "turkish": "Turkish", "spanish": "Spanish",
               "braz_por": "Brazilian Portuguese", "japanese": "Japanese"}
 
