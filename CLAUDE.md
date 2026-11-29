@@ -53,6 +53,8 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tools/translate/providers.py` | 번역기 공통 모양·프롬프트·답 읽기·`FakeProvider`(테스트) |
 | `tools/translate/victoria3.py` | 빅토리아 3 모드 문구 읽기(한글 비율로 진짜 한국어 판단) · 번역 모드 쓰기(`mod\gamemgr_ko_<id>\…\korean\replace\`) |
 | `tests/test_translate.py` | 위 전부. 가짜 번역기로 기호 누락·하루 한도·키 오류·멈춤·이어하기까지 |
+| `tools/translate/civ6.py` | 문명 6 문구 읽기(XML `LocalizedText`/`BaseGameText`/`EnglishText`, 속성·자식 둘 다, SQL `INSERT`), 그 modinfo 가 부르는 파일만 · 깨진 문구 파일도 줄 단위로 읽음 · 번역 모드(`Mods\gamemgr_ko_<ModId>`, ModId 는 원본에서 uuid5, LoadOrder 10000) |
+| `tests/test_civ6_text.py` | 위 전부 + 공식 용어집(문명 6) + 번역 상태 |
 | `tools/translate/gemini.py` | Gemini(키는 헤더 `x-goog-api-key`, `generateContent`). 모델 이름을 박지 않고 목록에서 고름(flash-lite 최신 정식판) · 오류 → 사람 말(하루 한도/잠깐/키/모델) |
 | `tools/translate/http.py` | 번역기 HTTP 한 곳(urllib, 새 패키지 없음). 오류 응답도 닫는다 |
 | `tools/translate/config.py` | 번역 설정 `%APPDATA%\게임관리\translate.json` — 키는 암호문만 |
@@ -211,6 +213,9 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 1. **번역(0.2.0)** — 설계 합의(2026-11-29): 각자 키, Gemini 먼저(Flash-Lite 기본), 빅토리아 3 먼저, 직접 고치는 화면은 나중.
    - 끝: 1단계(문구·기호·기억·용어집·번역 모드) · 2단계(Gemini·HTTP·키 암호화·설정) · 3단계(화면: 설정 창, "번역" 칸, [번역…]).
      진짜 빅토리아 3 모드 44개 번역 상태: 번역 필요 23 · 필요 없음 21(0.57초).
+     문명 6 문구 처리도 끝(키 없이 할 수 있는 것부터 당겨 함): 모드 195개 중 번역 필요 117(1,360문구), 공식 DLC 42 해당 없음.
+     공식 용어집 13,159개(Amenities → 쾌적도, District → 특수지구). 깨진 문구 XML 17개 중 진짜 문구 파일도 읽게 고침.
+     한국어 판단이 기호 속 영문자까지 세어 '[ICON_Gold] 금 획득' 을 한국어가 아니라고 봤다 → 기호를 빼고 센다(두 게임 공통).
    - **다음: 사용자 키로 모드 하나 실제 번역 — 사용자 차례(키 발급).** 그다음 런처가 새 번역 모드(`mod\gamemgr_ko_<id>`)를
      언제 등록하는지·자동으로 켜지는지 실측 → 게임에서 확인 → 문명 6 → OpenAI·Claude → 0.2.0 릴리스.
    - **Claude 공급자를 붙일 때 사용자에게 물을 것**: Claude API 지침은 공식 SDK(`anthropic`)를 쓰라고 한다. 지금 설계는 urllib 직접 호출(exe 크기).

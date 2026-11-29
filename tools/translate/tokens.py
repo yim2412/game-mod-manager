@@ -25,6 +25,14 @@ PARADOX = re.compile(
 )
 
 
+# 문명 6 실측(창작마당 153개): [ICON_x] 3,432 · [NEWLINE] 2,500 · {1_Num} 445 · [COLOR..]/[ENDCOLOR] 216 · {LOC_..} 296
+CIV6 = re.compile(
+    r"\{[^{}]*\}"                  # {1_Num} · {1_Num : number #} · {LOC_X}
+    r"|\[[^\[\]]*\]"               # [ICON_Gold] · [NEWLINE] · [COLOR_Red] … [ENDCOLOR]
+    r"|%\d*[sd]"                   # 드문 printf 꼴
+)
+
+
 class TokenMismatch(ValueError):
     pass
 

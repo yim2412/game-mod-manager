@@ -31,7 +31,8 @@
       "local_mod_dirs": ["{documents}/My Games/Sid Meier's Civilization VI/Mods"],
       "config_files": ["{localappdata}/Firaxis Games/Sid Meier's Civilization VI/Mods.sqlite"],
       "save_dirs": ["{documents}/My Games/Sid Meier's Civilization VI/Saves"],
-      "load_config": "{localappdata}/Firaxis Games/Sid Meier's Civilization VI/Mods.sqlite (선택된 모드 구성의 ModGroupItems.Disabled)"
+      "load_config": "{localappdata}/Firaxis Games/Sid Meier's Civilization VI/Mods.sqlite (선택된 모드 구성의 ModGroupItems.Disabled)",
+      "localization_dir": "{steam_common}/Sid Meier's Civilization VI"
     },
     "294100": {
       "slug": "rimworld",

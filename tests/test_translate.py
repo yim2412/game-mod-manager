@@ -168,6 +168,15 @@ class Vic3ModTest(Tmp):
         self.assertEqual(mt.korean_done, {"b"})                       # 'a' 는 한국어 파일이지만 내용이 영어
         self.assertEqual(set(victoria3.to_translate(mt)), {"a", "c", "d"})
 
+    def test_korean_with_many_tokens_is_still_korean(self):
+        text = "[Country.GetNameNoFormatting] #bold $VALUE|+=$#! 금 획득"
+        # 막지 않았다면: 기호 속 영문자까지 세면 한글이 30% 에 못 미쳐 이미 한국어인 문구를 다시 번역한다
+        import re
+        letters = re.findall(r"[^\W\d_]", text)
+        self.assertLess(len(re.findall(r"[가-힣]", text)) / len(letters), settings.HANGUL_MIN_RATIO)
+        self.assertTrue(victoria3.is_korean(text))
+        self.assertFalse(victoria3.is_korean("[GetName] Gain gold"))
+
     def test_non_english_source(self):
         d = self.root / "ws" / "zh"
         self.write(d / "localization" / "simp_chinese" / "z_l_simp_chinese.yml", yml("simp_chinese", [' a:0 "金币"', ' b:0 "威望"']))

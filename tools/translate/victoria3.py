@@ -17,7 +17,7 @@ from pathlib import Path
 
 from core import journal, safeio, settings
 
-from . import paradox_yml
+from . import paradox_yml, tokens
 
 HANGUL = re.compile(r"[가-힣]")
 LETTER = re.compile(r"[^\W\d_]")
@@ -36,9 +36,11 @@ class ModText:
     supported_version: str = ""
 
 
-def is_korean(text: str) -> bool:
-    letters = LETTER.findall(text)
-    return bool(letters) and len(HANGUL.findall(text)) / len(letters) >= settings.HANGUL_MIN_RATIO
+def is_korean(text: str, pattern=tokens.PARADOX) -> bool:
+    # 기호를 빼고 센다 — '[ICON_Gold] 금 획득' 은 기호 속 영문자까지 세면 한글 비율이 30% 아래라 한국어가 아닌 것으로 봤다
+    body = pattern.sub(" ", text)
+    letters = LETTER.findall(body)
+    return bool(letters) and len(HANGUL.findall(body)) / len(letters) >= settings.HANGUL_MIN_RATIO
 
 
 def _files_by_lang(mod_dir: Path) -> dict[str, list[Path]]:

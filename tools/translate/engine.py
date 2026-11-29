@@ -63,18 +63,19 @@ def _batches(items: list[Item]) -> list[list[Item]]:
     return out
 
 
-def make_plan(src_lang: str | None, entries: dict, memory: Memory, korean_done: int = 0) -> Plan:
+def make_plan(src_lang: str | None, entries: dict, memory: Memory, korean_done: int = 0,
+              pattern=tokens.PARADOX) -> Plan:
     """entries: 키 → 원문 항목(.text). 번역 기억에 있는 것·기호뿐인 것은 보내지 않는다."""
     p = Plan(src_lang=src_lang, korean_done=korean_done)
     for key, e in entries.items():
-        if tokens.only_tokens(e.text):
+        if tokens.only_tokens(e.text, pattern):
             p.tokens_only += 1
             continue
         if memory.done(key, e.text) is not None:
             p.reused += 1
             continue
         try:
-            prot, toks = tokens.protect(e.text)
+            prot, toks = tokens.protect(e.text, pattern)
         except tokens.TokenMismatch:
             p.unreadable += 1
             continue
