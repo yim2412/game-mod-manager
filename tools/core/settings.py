@@ -9,3 +9,13 @@ MANIFEST = "manifest.json"
 FORK_META = "FORK.json"
 
 TASKLIST_TIMEOUT_S = 15
+
+# 원자적 쓰기: 백신·색인기가 잠깐 파일을 잡으면 os.replace 가 PermissionError 를 낸다
+REPLACE_RETRIES = 5
+REPLACE_RETRY_WAIT_S = 0.2
+SQLITE_TIMEOUT_S = 10              # 런처가 DB 를 쓰는 중이면 이만큼 기다린다
+
+LOCKS_DIR = "locks"
+LOCK_UNREADABLE_STALE_S = 10       # 내용을 못 읽는 잠금 파일은 이보다 오래됐을 때만 남은 것으로 본다
+JOURNAL_FILE = "log.jsonl"
+FORK_BASES = ".bases"              # dev/<slug>/.bases/<이름>/ 에 고치기 전 원본

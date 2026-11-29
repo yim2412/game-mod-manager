@@ -22,3 +22,13 @@ def is_running(exe_names: list[str], current: set[str] | None = None) -> list[st
         return []
     cur = running_exes() if current is None else current
     return [n for n in exe_names if n.lower() in cur]
+
+
+class GameRunning(RuntimeError):
+    pass
+
+
+def ensure_stopped(slug: str, exe_names: list[str], current: set[str] | None = None) -> None:
+    on = is_running(exe_names, current)
+    if on:
+        raise GameRunning(f"{slug} 실행 중({', '.join(on)}) — 종료 후 다시 하세요. 켜진 채로 쓰면 게임이 덮어씁니다.")

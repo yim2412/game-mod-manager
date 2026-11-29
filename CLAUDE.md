@@ -29,12 +29,17 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tools/core/settings.py` | 조정할 상수(백업 보관 수 등)는 여기에만 |
 | `tools/core/paths.py` | 문서 폴더·Steam·앱 데이터(`%APPDATA%\게임관리`, 테스트는 `GAMEMGR_HOME`) |
 | `tools/core/catalog.py` | catalog.json 을 `Game` 으로 (slug·appid 둘 다로 찾기) |
-| `tools/core/backup.py` | 백업 만들기·sha256 검증·복원(미리 보기 기본, 복원 전 자동 백업)·정리. 링크는 따라가지 않는다 |
-| `tools/core/running.py` | 게임 실행 여부 (`tasklist`, OEM 코드페이지) |
-| `tools/core/adapter.py` | 어댑터 틀 `GameAdapter` · `Mod` · `State`. `write_state()` 순서 고정: 실행 중 거부 → 백업 → 쓰기 → 재확인 |
-| `tools/core/fork.py` | 수정본 복사(`FORK.json`)·junction 걸기/풀기·원본이 더 새로운지 |
+| `tools/core/backup.py` | 백업 만들기·sha256 검증·복원·정리. 복원은 잠금 → 실행 중 거부 → 검증 → 복원 전 자동 백업. SQLite 는 백업 API 로. 링크는 따라가지 않는다 |
+| `tools/core/safeio.py` | **파일을 쓰는 곳은 전부 이걸 거친다.** 텍스트·일반 파일은 임시 파일 → `os.replace`, SQLite 는 `sqlite_tx`(트랜잭션)·`sqlite_snapshot`/`sqlite_restore`(백업 API) |
+| `tools/core/lock.py` | 게임별 잠금 `game_lock(slug)`. 같은 스레드는 다시 들어갈 수 있다(쓰기 실패 → 그 안에서 복원) |
+| `tools/core/journal.py` | 작업 기록 `%APPDATA%\게임관리\log.jsonl`. core 함수 안에서 남긴다 |
+| `tools/core/running.py` | 게임 실행 여부 (`tasklist`, OEM 코드페이지) · `ensure_stopped` |
+| `tools/core/adapter.py` | 어댑터 틀 `GameAdapter` · `Mod` · `State`. `write_state(new, reason, expected=)` 순서 고정: 잠금 → 실행 중 거부 → 읽은 뒤 바뀌었으면 거부 → 상태 파일 있는지 → 백업 → 쓰기 → 재확인 → 실패면 상태 파일만 되돌림 → 기록 |
+| `tools/core/fork.py` | 수정본 복사(`FORK.json`)·**기준 원본 `dev/<slug>/.bases/<이름>/`**·junction 걸기/풀기·원본이 더 새로운지 |
 | `tests/test_scan.py` | 가짜 VDF·가짜 모드 폴더로 스캐너 검증 |
 | `tests/test_core.py` | 임시 폴더로 공통 틀·gm 명령 검증. 실제 `%APPDATA%`·게임을 건드리지 않는다 |
+| `tests/test_safety.py` | 쓰기 안전장치. 장치마다 "막지 않았으면 일어났을 일"을 먼저 단언한다 |
+| `tests/test_encoding_lint.py` | `encoding` 없는 `open`·`read_text`·`subprocess(text=True)` 를 AST 로 찾아 실패시킨다 |
 | `state/` | 스캔 결과. **git 제외**(이 PC 의 경로·목록) |
 | `games/<slug>/` | 관리를 시작한 게임만: `README.md`(방식·기록·겪은 문제), 수정본 목록 |
 | `dev/<모드>/` | 직접 만들거나 고치는 모드 소스 |
@@ -45,8 +50,9 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 ```powershell
 python tools/scan_games.py          # 스캔 + 요약, [OK]/[FAIL]
 python tools/gm.py status rimworld   # 실행 여부·백업 대상 존재·백업/수정본 수
+python tools/gm.py log               # 최근 변경 기록(무엇을 언제 왜)
 python -m unittest discover -s tests
-node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 73개 1분 35초(2026-11-29 실측)
+node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 95개 약 4분 30초, 92개 잡힘(2026-11-29 묶음 1 실측)
                                      # 몇 분을 넘기면 무한 루프 변이다 — 끝난 뒤 남은 python 이 없는지 본다(아래)
                                      # 못 잡는 3개(gm.py:53·70, scan_games.py:248)는 출력 전용이라 일부러 둔다
                                      # 남은 시간 표시는 믿지 않는다 — 변이마다 테스트 길이가 크게 달라 평균이 틀린다
@@ -56,6 +62,16 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 73개 
   위치가 안 움직여 무한 루프였다. 변이 2건이 매번 거기 빠졌고, `mutate.js` 는 10분 뒤 셸만 끊어 python 이 남았다 —
   측정 한 번에 20분, 고아 8개가 CPU 를 계속 먹었다. 사용자가 *"아직도 하는 중이야?"* 를 묻고서야 찾았다.
   이제 진행이 없으면 `ValueError`. **루프를 새로 쓰면 매 바퀴 진행하는지 본다.**
+- **어댑터 규칙(2026-11-29 묶음 1).** 상태 파일은 `safeio` 로만 쓴다. `State.extra` 에는 모드와 상관없이 바뀌는 값
+  (런처의 `syncedOn` 같은 것)을 넣지 않는다 — 넣으면 "읽은 뒤 바뀜" 거부가 잘못 걸린다. `state_files()` 에 쓸 파일을 빠짐없이 적는다.
+- **SQLite 를 파일째 바꿔 끼우지 않는다.** 문명 6(`Mods.sqlite`)·빅토리아 3(`launcher-v2.sqlite`) 이 SQLite 다. 런처가 열어 둔
+  DB 를 `os.replace` 하면 저널과 어긋난다. 그리고 `sqlite3.connect` 는 없는 경로에 빈 DB 를 만든다 → `safeio` 가 막는다.
+- **변이 측정 중에는 `tools/` 를 고치지 않는다.** 도구가 소스를 제자리에서 바꾸며 돈다.
+- **변이가 테스트를 진짜 `%APPDATA%` 로 새게 했다(2026-11-29).** `paths.app_home()` 의 `if override:` 를 뒤집은 변이가 돌 때
+  테스트가 진짜 폴더에 백업 107개·기록 76줄을 썼다(어제 만든 진짜 `rimworld` 백업은 무사). 이제 `tests/test_core.Tmp.setUp` 이
+  경로가 임시 폴더 안인지 먼저 보고, 아니면 아무것도 쓰기 전에 멈춘다. **테스트 slug 는 진짜 게임 이름(`civ6` 등)을 쓰지 않는다** —
+  새면 진짜 백업을 `prune` 할 수 있다.
+- **CP949 콘솔은 줄표(—)를 못 찍는다.** `gm.py log` 가 그 한 글자로 죽었다. 입구(`__main__`)에서 `errors="replace"`.
 - `junction` 대상은 `os.readlink` 가 `\\?\C:\...` 로 돌려준다 → 비교할 때는 `fork.link_target()` 을 쓴다(그대로 비교해 같은 링크를 "다른 곳"으로 판정했었다).
 
 ## 이 PC 의 사실 (2026-11-28 실측)

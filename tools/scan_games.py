@@ -283,4 +283,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # 남의 PC 콘솔(CP949)은 줄표 같은 글자를 못 찍는다. 그 한 글자 때문에 명령 전체가 죽지 않게 한다
+    for s in (sys.stdout, sys.stderr):
+        s.reconfigure(errors="replace")
     sys.exit(main())

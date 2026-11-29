@@ -8,6 +8,7 @@
     python tools/gm.py link    <slug> <dev 폴더 이름>
     python tools/gm.py unlink  <slug> <dev 폴더 이름>
     python tools/gm.py status  <slug>
+    python tools/gm.py log     [slug] [-n 20]         # 최근 변경 기록
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scan_games  # noqa: E402
-from core import backup, catalog, fork, paths, running, settings  # noqa: E402
+from core import backup, catalog, fork, journal, lock, paths, running, safeio, settings  # noqa: E402
 
 
 def _game(slug: str) -> catalog.Game:
@@ -83,11 +84,7 @@ def cmd_restore(a):
     d = Path(a.dir)
     m = backup.read_manifest(d)
     g = _game(m["slug"])
-    if a.yes:
-        on = running.is_running(g.exe)
-        if on:
-            raise SystemExit(f"[FAIL] 실행 중({', '.join(on)}) — 종료 후 다시 하세요")
-    r = backup.restore(d, yes=a.yes)
+    r = backup.restore(d, yes=a.yes, exe=g.exe)  # 실행 중 거부·잠금은 core 가 한다
     for src, what in r["plan"]:
         print(f"  {src}\n    → {what}")
     if a.yes:
@@ -117,14 +114,14 @@ def cmd_link(a):
     d = paths.DEV_ROOT / g.slug / a.name
     if not d.is_dir():  # 자작 모드는 FORK.json 이 없다
         raise SystemExit(f"[FAIL] dev 폴더가 없다: {d}")
-    lnk = fork.link(d, _mod_dir(g))
+    lnk = fork.link(d, _mod_dir(g), slug=g.slug)
     print(f"[OK] 링크 {lnk} → {d}")
     return 0
 
 
 def cmd_unlink(a):
     g = _game(a.slug)
-    fork.unlink(_mod_dir(g) / a.name)
+    fork.unlink(_mod_dir(g) / a.name, slug=g.slug)
     print("[OK] 링크만 지움. dev 폴더는 그대로다")
     return 0
 
@@ -135,6 +132,17 @@ def cmd_status(a):
     for p in g.config_files + g.save_dirs:
         print(f"  {'있음' if p.exists() else '없음'}  {p}")
     print(f"  백업 {len(backup.list_backups(g.slug))}개 · 수정본 {len(fork.list_forks(g.slug))}개")
+    return 0
+
+
+def cmd_log(a):
+    es = journal.recent(a.slug, a.n)
+    if not es:
+        print("[정보] 기록 없음")
+    for e in es:
+        mark = "" if e.get("ok", True) else "  [FAIL] " + str(e.get("error", ""))
+        what = e.get("reason") or e.get("title") or e.get("dir") or ""
+        print(f"{e.get('at')}  {e.get('slug')}  {e.get('action')}  {what}{mark}")
     return 0
 
 
@@ -149,13 +157,18 @@ def main(argv=None) -> int:
     s = sub.add_parser("link"); s.add_argument("slug"); s.add_argument("name"); s.set_defaults(f=cmd_link)
     s = sub.add_parser("unlink"); s.add_argument("slug"); s.add_argument("name"); s.set_defaults(f=cmd_unlink)
     s = sub.add_parser("status"); s.add_argument("slug"); s.set_defaults(f=cmd_status)
+    s = sub.add_parser("log"); s.add_argument("slug", nargs="?"); s.add_argument("-n", type=int, default=20); s.set_defaults(f=cmd_log)
     a = p.parse_args(argv)
     try:
         return a.f(a)
-    except (catalog.UnknownGame, fork.ForkError, backup.BackupError) as e:
+    except (catalog.UnknownGame, fork.ForkError, backup.BackupError, running.GameRunning, lock.Locked,
+            safeio.SafeIOError) as e:
         print(f"[FAIL] {e.args[0] if e.args else e}")
         return 1
 
 
 if __name__ == "__main__":
+    # 남의 PC 콘솔(CP949)은 줄표 같은 글자를 못 찍는다. 그 한 글자 때문에 명령 전체가 죽지 않게 한다
+    for s in (sys.stdout, sys.stderr):
+        s.reconfigure(errors="replace")
     sys.exit(main())

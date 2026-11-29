@@ -19,6 +19,13 @@ class Tmp(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self._env = os.environ.get(settings.HOME_ENV)
         os.environ[settings.HOME_ENV] = str(self.root / "home")
+        # 변이가 경로 분기를 뒤집으면 테스트가 진짜 %APPDATA% 에 백업·기록을 쓴다(2026-11-29 실제로 76줄·107개가 샜다).
+        # 아무것도 쓰기 전에 멈춘다
+        from core import journal, lock, paths
+        for p in (paths.app_home(), paths.backups_root(), journal.journal_path(), lock.lock_path("x")):
+            if not p.is_relative_to(self.root):
+                self.tearDown()
+                raise RuntimeError(f"테스트 경로가 임시 폴더 밖이다: {p}")
 
     def tearDown(self):
         if self._env is None:
@@ -57,7 +64,7 @@ class BackupTest(Tmp):
         self.write(save / "새파일.rws", "추가")
         cfg.write_text("<바뀜/>", encoding="utf-8")
         self.assertNotEqual(self.tree(save), before)  # 막지 않았다면 이 상태로 남는다
-        r = backup.restore(d, yes=True)
+        r = backup.restore(d, yes=True, exe=[])
         self.assertEqual(self.tree(save), before)
         self.assertEqual(cfg.read_text(encoding="utf-8"), "<원본/>")
         self.assertFalse(missing.exists())
@@ -82,7 +89,7 @@ class BackupTest(Tmp):
         self.assertEqual(len(backup.verify(d)), 1)
         self.write(save / "a.rws", "지금 상태")
         with self.assertRaises(backup.BackupError):
-            backup.restore(d, yes=True)
+            backup.restore(d, yes=True, exe=[])
         self.assertEqual((save / "a.rws").read_text(encoding="utf-8"), "지금 상태")
 
     def test_missing_stored_file_is_reported(self):
@@ -100,7 +107,7 @@ class BackupTest(Tmp):
         item = backup.read_manifest(d)["items"][0]
         self.assertEqual(item["skipped_links"], ["link"])
         self.assertNotIn("link/x.txt", [f["path"] for f in item["files"]])
-        backup.restore(d, yes=True)
+        backup.restore(d, yes=True, exe=[])
         self.assertTrue(os.path.isjunction(save / "link"))
         self.assertEqual((outside / "x.txt").read_text(encoding="utf-8"), "사본")
 
@@ -167,9 +174,15 @@ class FakeAdapter(adapter.GameAdapter):
     def read_state(self):
         return adapter.State(json.loads(self.game.config_files[0].read_text(encoding="utf-8")))
 
+    def state_files(self):
+        return [self.game.config_files[0]]
+
     def _write_state(self, new):
         active = new.active[:-1] if self.corrupt else new.active
         self.game.config_files[0].write_text(json.dumps(active), encoding="utf-8")
+
+
+START = adapter.State(["core"])
 
 
 class AdapterTest(Tmp):
@@ -182,7 +195,7 @@ class AdapterTest(Tmp):
 
     def test_write_backs_up_then_writes(self):
         a, cfg = self.make()
-        b = a.write_state(adapter.State(["core", "harmony"]), "테스트")
+        b = a.write_state(adapter.State(["core", "harmony"]), "테스트", expected=START)
         self.assertEqual(a.read_state().active, ["core", "harmony"])
         self.assertEqual((b / "00_cfg.json").read_text(encoding="utf-8"), '["core"]')
         self.assertEqual((b / "01_Saves" / "s1").read_text(encoding="utf-8"), "세이브")
@@ -190,15 +203,18 @@ class AdapterTest(Tmp):
     def test_refuses_while_running(self):
         a, cfg = self.make(on=["Game.exe"])
         with self.assertRaises(adapter.GameRunning):
-            a.write_state(adapter.State(["core", "x"]), "t")
+            a.write_state(adapter.State(["core", "x"]), "t", expected=START)
         self.assertEqual(cfg.read_text(encoding="utf-8"), '["core"]')
         self.assertEqual(backup.list_backups("fake"), [])
 
-    def test_mismatch_raises_with_backup(self):
+    def test_mismatch_is_rolled_back(self):
         a, cfg = self.make(corrupt=True)
         with self.assertRaises(adapter.WriteMismatch) as cm:
-            a.write_state(adapter.State(["core", "x"]), "t")
+            a.write_state(adapter.State(["core", "x", "y"]), "t", expected=START)
         self.assertTrue((cm.exception.backup_dir / settings.MANIFEST).exists())
+        self.assertTrue(cm.exception.restored)
+        # 되돌리지 않았다면 ["core", "x"] 로 남았을 것이다
+        self.assertEqual(json.loads(cfg.read_text(encoding="utf-8")), ["core"])
 
     def test_defaults_come_from_catalog(self):
         a, cfg = self.make()
@@ -309,7 +325,7 @@ class MoreBackupTest(Tmp):
         _winapi.CreateJunction(str(outside), str(save / "sub" / "link"))
         d = backup.create("g", [save], "t")
         self.write(save / "sub" / "a.txt", "바뀜")
-        backup.restore(d, yes=True)
+        backup.restore(d, yes=True, exe=[])
         self.assertEqual((save / "sub" / "a.txt").read_text(encoding="utf-8"), "a")
         self.assertTrue(os.path.isjunction(save / "sub" / "link"))
         self.assertTrue((outside / "x.txt").exists())

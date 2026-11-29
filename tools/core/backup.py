@@ -1,6 +1,7 @@
 """백업: backups/<slug>/<시각>/ 에 복사하고 manifest.json 에 원래 경로·크기·sha256 을 적는다.
 
 junction·심볼릭 링크는 따라 들어가지 않는다. 따라가면 dev/ 사본이나 다른 게임 폴더까지 백업에 섞인다.
+SQLite 파일은 백업 API 로 복사하고 되돌린다(safeio). 런처가 쓰는 중이어도 한 시점이 온전히 담긴다.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import paths, settings
+from . import catalog, journal, lock, paths, running, safeio, settings
 
 
 class BackupError(RuntimeError):
@@ -33,8 +34,13 @@ def _sha256(p: Path) -> str:
 
 def _copy_file(src: Path, dst: Path) -> dict:
     dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dst)
-    return {"size": dst.stat().st_size, "sha256": _sha256(dst)}
+    if safeio.is_sqlite(src):
+        safeio.sqlite_snapshot(src, dst)
+        extra = {"sqlite": True}
+    else:
+        shutil.copy2(src, dst)
+        extra = {}
+    return {"size": dst.stat().st_size, "sha256": _sha256(dst), **extra}
 
 
 def _copy_tree(src: Path, dst: Path) -> tuple[list[dict], list[str]]:
@@ -84,7 +90,8 @@ def create(slug: str, sources: list[Path], reason: str, keep: bool = False) -> P
         raise
     manifest = {"slug": slug, "created": time.strftime("%Y-%m-%d %H:%M:%S"), "created_ts": time.time(),
                 "reason": reason, "keep": keep, "items": items}
-    (out / settings.MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    safeio.write_text_atomic(out / settings.MANIFEST, json.dumps(manifest, ensure_ascii=False, indent=2))
+    journal.record("backup", slug, reason=reason, dir=out, items=[i["src"] for i in items])
     return out
 
 
@@ -125,6 +132,8 @@ def prune(slug: str, keep_n: int = settings.BACKUP_KEEP) -> list[Path]:
     for d in normal[keep_n:]:
         shutil.rmtree(d)
         removed.append(d)
+    if removed:
+        journal.record("prune", slug, removed=removed)
     return removed
 
 
@@ -145,12 +154,28 @@ def _clear_keep_links(d: Path) -> bool:
     return kept
 
 
-def restore(d: Path, yes: bool = False) -> dict:
-    """yes=False 면 계획만 돌려준다. yes=True 면 검증 → 현재 상태 백업 → 되돌리기."""
+def _same(a, b) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def _restore_file(stored: Path, f: dict, target: Path) -> None:
+    if f.get("sqlite") and target.exists():
+        safeio.sqlite_restore(stored, target)
+    else:
+        safeio.copy_atomic(stored, target)
+
+
+def restore(d: Path, yes: bool = False, exe: list[str] | None = None, only: list[Path] | None = None) -> dict:
+    """yes=False 면 계획만 돌려준다. yes=True 면 잠금 → 실행 중 거부 → 검증 → 현재 상태 백업 → 되돌리기.
+
+    exe: 실행 중인지 볼 프로세스. None 이면 catalog.json 에서 찾는다(모르는 게임이면 복원하지 않는다).
+    only: 이 경로의 항목만 되돌린다. 어댑터가 쓰기 실패 뒤 상태 파일만 되돌릴 때 세이브까지 다시 깔지 않으려고.
+    """
     d = Path(d)
     m = read_manifest(d)
+    items = [i for i in m["items"] if only is None or any(_same(i["src"], o) for o in only)]
     plan = []
-    for item in m["items"]:
+    for item in items:
         if item["kind"] == "missing":
             plan.append((item["src"], "백업 당시 없었음 · 지금 것은 그대로 둔다"))
         else:
@@ -158,21 +183,28 @@ def restore(d: Path, yes: bool = False) -> dict:
     result = {"plan": plan, "pre_backup": None}
     if not yes:
         return result
-    problems = verify(d)
-    if problems:
-        raise BackupError("백업이 온전하지 않아 복원하지 않는다: " + "; ".join(problems[:5]))
-    srcs = [Path(i["src"]) for i in m["items"] if i["kind"] != "missing"]
-    result["pre_backup"] = create(m["slug"], srcs, f"복원 전 자동 ({d.name})")
-    for item in m["items"]:
-        src = Path(item["src"])
-        if item["kind"] == "file":
-            src.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(_stored_path(d, item, item["files"][0]), src)
-        elif item["kind"] == "dir":
-            if src.exists():
-                _clear_keep_links(src)
-            for f in item["files"]:
-                dst = src / f["path"]
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(_stored_path(d, item, f), dst)
+    slug = m["slug"]
+    with lock.game_lock(slug):
+        try:
+            if exe is None:
+                exe = catalog.game(slug).exe
+            running.ensure_stopped(slug, exe)
+            problems = verify(d)
+            if problems:
+                raise BackupError("백업이 온전하지 않아 복원하지 않는다: " + "; ".join(problems[:5]))
+            srcs = [Path(i["src"]) for i in items if i["kind"] != "missing"]
+            result["pre_backup"] = create(slug, srcs, f"복원 전 자동 ({d.name})")
+            for item in items:
+                src = Path(item["src"])
+                if item["kind"] == "file":
+                    _restore_file(_stored_path(d, item, item["files"][0]), item["files"][0], src)
+                elif item["kind"] == "dir":
+                    if src.exists():
+                        _clear_keep_links(src)
+                    for f in item["files"]:
+                        _restore_file(_stored_path(d, item, f), f, src / f["path"])
+        except Exception as e:
+            journal.record("restore", slug, ok=False, dir=d, error=str(e))
+            raise
+    journal.record("restore", slug, dir=d, pre_backup=result["pre_backup"], items=[i["src"] for i in items])
     return result
