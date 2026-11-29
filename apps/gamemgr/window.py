@@ -15,9 +15,10 @@ from workers import Runner
 
 ROLE_ID = Qt.ItemDataRole.UserRole
 CHANGED_BG = QBrush(QColor(255, 244, 200))
-FILTERS = ["전체", "켜짐", "꺼짐", "미정", "주의 있음", "바꾼 것"]
-STATE_TEXT = {True: "켜짐", False: "꺼짐", None: "미정"}
-UNDECIDED_TIP = "미정: 게임 설정에 켜짐·꺼짐 기록이 아직 없는 모드입니다(새로 받은 모드 등). 체크하면 켭니다."
+FILTERS = ["전체", "켜짐", "꺼짐", "기록 없음", "주의 있음", "바꾼 것"]
+STATE_TEXT = {True: "켜짐", False: "꺼짐", None: "꺼짐(기록 없음)"}
+# 문명 6에서 실측(2026-11-29): 구성에 기록이 없는 모드를 게임은 '비활성화 콘텐츠'에 둔다 → 화면도 꺼짐으로 보여 준다
+UNDECIDED_TIP = "설정 기록 없음: 게임에서는 꺼진 것으로 보입니다(새로 받은 모드 등). 체크하면 켭니다."
 ACTION_TEXT = {"write_state": "모드 변경", "backup": "백업", "restore": "되돌리기", "prune": "백업 정리",
                "fork": "수정본 만들기", "link": "링크", "unlink": "링크 풀기"}
 
@@ -186,7 +187,7 @@ class MainWindow(QMainWindow):
             return False
         f = self.filter.currentText()
         want, orig = self.view.want[m.id], m.extra.get("enabled")
-        return {"전체": True, "켜짐": want is True, "꺼짐": want is False, "미정": want is None,
+        return {"전체": True, "켜짐": want is True, "꺼짐": want is not True, "기록 없음": want is None,
                 "주의 있음": bool(m.extra.get("note")), "바꾼 것": want != orig}.get(f, True)
 
     def _fill_table(self):
@@ -213,10 +214,9 @@ class MainWindow(QMainWindow):
 
     def _paint_row(self, r, m):
         want, orig = self.view.want[m.id], m.extra.get("enabled")
-        st = {True: Qt.CheckState.Checked, False: Qt.CheckState.Unchecked, None: Qt.CheckState.PartiallyChecked}[want]
-        self.table.item(r, 0).setCheckState(st)
+        self.table.item(r, 0).setCheckState(Qt.CheckState.Checked if want else Qt.CheckState.Unchecked)
         self.table.item(r, 0).setToolTip(UNDECIDED_TIP if want is None else "")
-        note = m.extra.get("note") or ""
+        note = m.extra.get("note") or ("설정 기록 없음 (게임에서 꺼짐)" if want is None else "")
         changed = want != orig
         self.table.item(r, 5).setText((f"{STATE_TEXT[orig]} → {STATE_TEXT[want]}" if changed else "") +
                                       ("  ⚠ " + note if note else ""))

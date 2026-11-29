@@ -115,14 +115,15 @@ class WindowSmoke(Civ6Base):
         self.assertFalse(self.w.runner.busy())
         self.assertEqual(group_rows(self.db, 1)["cccc-ws1"], 0)
 
-    def test_undecided_uncheck_goes_back_to_partial(self):
+    def test_no_record_shows_as_off_like_the_game(self):
         r = self.row_of("eeee-new")
-        self.assertEqual(self.w.table.item(r, 0).checkState(), Qt.CheckState.PartiallyChecked)
-        self.assertIn("미정", self.w.table.item(r, 0).toolTip())
+        self.assertEqual(self.w.table.item(r, 0).checkState(), Qt.CheckState.Unchecked)
+        self.assertIn("기록 없음", self.w.table.item(r, 0).toolTip())
+        self.assertIn("게임에서 꺼짐", self.w.table.item(r, 5).text())
         self.click("eeee-new", True)
         self.assertEqual(self.w.table.item(r, 0).toolTip(), "")
         self.click("eeee-new", False)
-        self.assertEqual(self.w.table.item(r, 0).checkState(), Qt.CheckState.PartiallyChecked)
+        self.assertEqual(self.w.table.item(r, 0).checkState(), Qt.CheckState.Unchecked)
         self.assertFalse(self.w.apply_btn.isEnabled())
 
     def test_running_game_shows_message_and_writes_nothing(self):
@@ -140,10 +141,10 @@ class WindowSmoke(Civ6Base):
         self.w.search.setText("222")                     # 창작마당 번호로
         self.assertEqual(self.w.table.rowCount(), 2)
         self.w.search.setText("")
-        self.w.filter.setCurrentText("미정")
+        self.w.filter.setCurrentText("기록 없음")
         self.assertEqual(self.w.table.rowCount(), 1)
         self.w.filter.setCurrentText("꺼짐")
-        self.assertEqual(self.w.table.rowCount(), 2)
+        self.assertEqual(self.w.table.rowCount(), 3)  # 기록 없음도 꺼짐으로 보인다
 
     def test_restore_from_backup_tab(self):
         self.click("cccc-ws1", False)

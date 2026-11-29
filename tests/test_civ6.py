@@ -231,7 +231,7 @@ class GmCiv6Test(Civ6Base):
     def test_mods_lists_with_counts(self):
         rc, out = self.run_gm("mods", "test-civ")
         self.assertEqual(rc, 0)
-        self.assertIn("6개 · 켜짐 3 · 꺼짐 2 · 미정 1", out)
+        self.assertIn("6개 · 켜짐 3 · 꺼짐 2 · 기록 없음(꺼짐*) 1", out)
         rc, out = self.run_gm("mods", "test-civ", "--source", "official")
         self.assertIn("2개", out.splitlines()[-1])
 

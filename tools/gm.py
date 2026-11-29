@@ -145,7 +145,7 @@ def cmd_status(a):
     return 0
 
 
-MARK = {True: "[켜짐]", False: "[꺼짐]", None: "[미정]"}
+MARK = {True: "[켜짐]", False: "[꺼짐]", None: "[꺼짐*]"}  # * 설정 기록 없음 — 게임은 꺼짐으로 다룬다(문명 6 실측)
 
 
 def _label(m) -> str:
@@ -168,7 +168,7 @@ def cmd_mods(a):
         if m.extra.get("note"):
             notes += 1
             print(f"         [주의] {m.extra['note']}")
-    print(f"[OK] {len(mods)}개 · 켜짐 {counts.get(True, 0)} · 꺼짐 {counts.get(False, 0)} · 미정 {counts.get(None, 0)}"
+    print(f"[OK] {len(mods)}개 · 켜짐 {counts.get(True, 0)} · 꺼짐 {counts.get(False, 0)} · 기록 없음(꺼짐*) {counts.get(None, 0)}"
           + (f" · 주의 {notes}" if notes else ""))
     return 0
 
