@@ -73,7 +73,8 @@
       "local_mod_dirs": ["{documents}/Paradox Interactive/Victoria 3/mod"],
       "config_files": ["{documents}/Paradox Interactive/Victoria 3/launcher-v2.sqlite", "{documents}/Paradox Interactive/Victoria 3/content_load.json"],
       "save_dirs": ["{documents}/Paradox Interactive/Victoria 3/save games"],
-      "load_config": "Paradox 런처 활성 playset (launcher-v2.sqlite playsets_mods) → 게임은 content_load.json 을 읽는다"
+      "load_config": "Paradox 런처 활성 playset (launcher-v2.sqlite playsets_mods) → 게임은 content_load.json 을 읽는다",
+      "localization_dir": "{steam_common}/Victoria 3/game/localization"
     },
     "262060": {
       "slug": "darkest-dungeon",

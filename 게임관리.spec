@@ -18,7 +18,9 @@ a = Analysis(
     datas=[('catalog.json', '.'), ('CHANGELOG.md', '.')] + LICENSE_DATAS,
     # 어댑터는 등록표(adapters/__init__)가 import 한다. 새 어댑터를 넣으면 여기에도 한 줄
     hiddenimports=['adapters', 'adapters.civ6', 'adapters.victoria3', 'model', 'window', 'workers', 'widgets',
-                   'notice', 'version'],
+                   'notice', 'version',
+                   # 번역 — translate.gemini 는 config.make_provider 가 함수 안에서 import 해서 정적 분석이 못 찾을 수 있다
+                   'translation', 'translate_ui', 'translate', 'translate.gemini', 'translate.config', 'translate.http'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

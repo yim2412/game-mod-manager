@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLab
 from model import GameView, backups_of, game_entries, human_error, recent_log
 from model import adapter, backup  # 같은 core 모듈(경로는 model 이 잡는다)
 import notice
+import translate_ui
+import translation
 from version import VERSION
 from widgets import NoScrollComboBox
 from workers import Runner
@@ -37,12 +39,15 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"게임관리 {VERSION}")
+        settings_menu = self.menuBar().addMenu("설정")
+        settings_menu.addAction("번역 서비스…", self.show_translate_settings)
         help_menu = self.menuBar().addMenu("도움말")
         help_menu.addAction("정보…", self.show_about)
         self.resize(1100, 720)
         self.runner = Runner(self)
         self.runner.busy_changed.connect(self._on_busy)
         self.view: GameView | None = None
+        self.tr: dict = {}          # 모드 id → translation.ModTr (번역을 지원하는 게임만)
         self.entry = None
         self._close_pending = False
         self._filling = False
@@ -114,6 +119,10 @@ class MainWindow(QMainWindow):
         top.addWidget(self.title)
         top.addWidget(self.run_label)
         top.addStretch(1)
+        self.translate_btn = QPushButton("번역…")
+        self.translate_btn.setToolTip("고른 모드의 한국어 번역 모드를 만듭니다(설정 → 번역 서비스 에서 키를 먼저 넣어 주세요)")
+        self.translate_btn.clicked.connect(self.translate_selected)
+        top.addWidget(self.translate_btn)
         top.addWidget(self.reload_btn)
         v.addLayout(top)
 
@@ -130,13 +139,14 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.filter)
         v.addLayout(bar)
 
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["켜기", "순서", "이름", "출처", "창작마당", "바뀜 / 주의"])
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(["켜기", "순서", "이름", "출처", "창작마당", "바뀜 / 주의", "번역"])
+        self.table.itemSelectionChanged.connect(self._update_pending)
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        for col in (0, 1, 3, 4):
+        for col in (0, 1, 3, 4, 6):
             h.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         h.setSectionResizeMode(5, QHeaderView.ResizeMode.Interactive)
         self.table.setColumnWidth(5, 280)
@@ -170,15 +180,18 @@ class MainWindow(QMainWindow):
         def load():
             v = GameView(game)
             v.load()
-            return v, v.running()
+            return v, v.running(), translation.statuses(game, v.mods)
 
         self.runner.submit(load, done=self._loaded, failed=self._failed)
 
     def _loaded(self, result):
-        self.view, on = result
+        self.view, on, self.tr = result
         self.run_label.setText(f"● 실행 중: {', '.join(on)}" if on else "● 꺼져 있음")
         self.run_label.setStyleSheet("color: #c0392b;" if on else "color: #27ae60;")
         self.table.setColumnHidden(1, not self.view.has_order)
+        supported = self.view.game.slug in translation.SUPPORTED
+        self.table.setColumnHidden(6, not supported)
+        self.translate_btn.setVisible(supported)
         self._fill_table()
         self._refresh_side_tabs()
         n = len(self.view.mods)
@@ -212,6 +225,8 @@ class MainWindow(QMainWindow):
             self.table.setItem(r, 3, _item({"workshop": "창작마당", "official": "공식", "local": "로컬"}.get(m.source, m.source)))
             self.table.setItem(r, 4, _item(m.workshop_id or ""))
             self.table.setItem(r, 5, _item(""))
+            t = self.tr.get(m.id)
+            self.table.setItem(r, 6, _item(t.label if t else ""))
             self._paint_row(r, m)
         self._filling = False
         self._update_pending()
@@ -227,7 +242,7 @@ class MainWindow(QMainWindow):
         self.table.item(r, 5).setToolTip(note)
         bold = QFont(self.table.font())
         bold.setBold(changed)
-        for c in range(6):
+        for c in range(self.table.columnCount()):
             it = self.table.item(r, c)
             it.setBackground(CHANGED_BG if changed else QBrush())
             it.setFont(bold)
@@ -254,6 +269,35 @@ class MainWindow(QMainWindow):
         self.apply_btn.setEnabled(dirty and not busy)
         self.discard_btn.setEnabled(dirty and not busy)
         self.reload_btn.setEnabled(not busy and self.entry is not None)
+        m = self.selected_mod()
+        t = self.tr.get(m.id) if m is not None else None
+        self.translate_btn.setEnabled(not busy and t is not None and t.state in translation.TRANSLATABLE)
+
+    def selected_mod(self):
+        if self.view is None:
+            return None
+        rows = self.table.selectionModel().selectedRows()
+        if len(rows) != 1:
+            return None
+        it = self.table.item(rows[0].row(), 0)
+        mod_id = it.data(ROLE_ID) if it is not None else None
+        return next((m for m in self.view.mods if m.id == mod_id), None)
+
+    # ---------- 번역 ----------
+    def show_translate_settings(self):
+        translate_ui.SettingsDialog(self).exec()
+
+    def translate_selected(self):
+        m = self.selected_mod()
+        if m is None or self.view is None:
+            return
+        try:
+            job = translation.Job(self.view.game, m)
+        except Exception as e:
+            self._show_error("번역을 준비하지 못했습니다", e, "")
+            return
+        translate_ui.TranslateDialog(job, self).exec()
+        self.reload()   # 번역 칸을 새로 계산한다(번역됨·새 문구 수)
 
     def _discard(self):
         if self.view:

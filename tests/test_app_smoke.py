@@ -8,6 +8,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
@@ -253,6 +254,29 @@ class WindowSmoke(Civ6Base):
         self.assertEqual(len(self.asked), n + 1)        # 확인한 뒤에는 다시 안 뜬다
         self.w.show_about()
         self.assertIn("MIT", self.asked[-1])
+
+    def test_translate_hidden_for_unsupported_game(self):
+        self.assertTrue(self.w.table.isColumnHidden(6))           # 문명 6(가짜)은 번역을 아직 지원하지 않는다
+        self.assertFalse(self.w.translate_btn.isVisibleTo(self.w))
+        self.w.table.selectRow(0)
+        self.assertFalse(self.w.translate_btn.isEnabled())
+
+    def test_translate_button_follows_selected_mod_status(self):
+        import translation
+        import translate_ui
+        self.w.tr = {"cccc-ws1": translation.ModTr(translation.NEEDED, "번역 필요(영어)", 3),
+                     "dddd-ws2": translation.ModTr(translation.NONE, "필요 없음")}
+        self.w.table.selectRow(self.row_of("dddd-ws2"))
+        self.assertFalse(self.w.translate_btn.isEnabled())         # 필요 없는 모드는 못 누른다
+        self.w.table.selectRow(self.row_of("cccc-ws1"))
+        self.assertTrue(self.w.translate_btn.isEnabled())
+        opened = []
+        with Patch(translation, "Job", lambda game, mod: SimpleNamespace(game=game, mod=mod)), \
+                Patch(translate_ui.TranslateDialog, "__init__", lambda s, job, parent=None: opened.append(job.mod.id)), \
+                Patch(translate_ui.TranslateDialog, "exec", lambda s: 0):
+            self.w.translate_selected()
+        self.assertEqual(opened, ["cccc-ws1"])
+        self.wait(lambda: not self.w.runner.busy())                # 닫은 뒤 다시 불러온다
 
     def test_verify_without_selection_does_nothing(self):
         self.w._verify()

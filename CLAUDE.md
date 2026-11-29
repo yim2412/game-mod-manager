@@ -57,6 +57,9 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tools/translate/http.py` | 번역기 HTTP 한 곳(urllib, 새 패키지 없음). 오류 응답도 닫는다 |
 | `tools/translate/config.py` | 번역 설정 `%APPDATA%\게임관리\translate.json` — 키는 암호문만 |
 | `tools/core/secret.py` | Windows DPAPI 로 키 암호화(같은 PC·계정에서만 풀림) · `mask()` |
+| `apps/gamemgr/translation.py` | 번역 화면의 논리: 모드별 번역 상태(`statuses`), 번역 작업 `Job`(미리 계산 → 실행 → 멈춰도 번역된 만큼 번역 모드 쓰기) |
+| `apps/gamemgr/translate_ui.py` | 설정 → 번역 서비스 창(키·[연결 확인]·모델), 번역 진행 창(시작·멈춤·이어서). 네트워크는 `QThread` |
+| `tests/test_app_translation.py` | 번역 상태·작업·두 창(가짜 번역기·가짜 통신). 번역 중 닫기는 묶음이 끝날 때까지 기다림 |
 | `tests/test_gemini.py` · `test_no_secrets.py` | 가짜 통신·내 PC 안 임시 서버로 Gemini·HTTP 검증 · 저장소에 진짜 키 모양이 없는지(검사기 자체도 먼저 잰다) |
 | `tools/adapters/__init__.py` | 어댑터 등록표 `REGISTRY`·`get(game)`. gm.py 와 프로그램은 여기서만 찾는다 |
 | `tools/adapters/civ6.py` | 문명 6 (`Mods.sqlite` 의 선택된 모드 구성) |
@@ -206,9 +209,10 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 → `gh release download` 로 받아 sha256 대조. 원격이 붙었으니 완결 단위마다 푸시한다.
 
 1. **번역(0.2.0)** — 설계 합의(2026-11-29): 각자 키, Gemini 먼저(Flash-Lite 기본), 빅토리아 3 먼저, 직접 고치는 화면은 나중.
-   - 끝: 1단계(문구·기호·기억·용어집·번역 모드) · 2단계(Gemini·HTTP·키 암호화·설정).
-   - **다음: 3단계 프로그램 화면** — 설정 → 번역 서비스(키·[연결 확인]·모델), 모드 목록 "번역" 칸, [번역…](미리 계산 → 진행·멈춤 → 번역 모드 쓰기).
-   - 그다음: 사용자 키로 모드 하나 실제 번역 → 런처가 새 번역 모드를 언제 등록하는지 실측 → 게임에서 확인 → 문명 6 → OpenAI·Claude → 릴리스.
+   - 끝: 1단계(문구·기호·기억·용어집·번역 모드) · 2단계(Gemini·HTTP·키 암호화·설정) · 3단계(화면: 설정 창, "번역" 칸, [번역…]).
+     진짜 빅토리아 3 모드 44개 번역 상태: 번역 필요 23 · 필요 없음 21(0.57초).
+   - **다음: 사용자 키로 모드 하나 실제 번역 — 사용자 차례(키 발급).** 그다음 런처가 새 번역 모드(`mod\gamemgr_ko_<id>`)를
+     언제 등록하는지·자동으로 켜지는지 실측 → 게임에서 확인 → 문명 6 → OpenAI·Claude → 0.2.0 릴리스.
    - **Claude 공급자를 붙일 때 사용자에게 물을 것**: Claude API 지침은 공식 SDK(`anthropic`)를 쓰라고 한다. 지금 설계는 urllib 직접 호출(exe 크기).
      SDK 를 쓸지 정해 달라고 한다. Claude 기본 모델은 지침대로 `claude-opus-5-5`(싼 모델은 사용자가 고를 때만).
 2. 수정본을 처음 만들 때: 게임별 ID 바꾸기(어댑터가 끼어드는 자리)를 그때 만든다.
