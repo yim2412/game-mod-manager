@@ -34,6 +34,7 @@ HANGUL_MIN_RATIO = 0.3             # 한국어 파일 글자 중 한글 비율�
 TRANSLATIONS_DIR = "translations"  # 앱 데이터 아래 translations/<게임>/<모드>.json (번역 기억)
 GLOSSARY_DIR = "glossary"          # 앱 데이터 아래 glossary/<게임>.json (공식 한국어에서 뽑은 용어집 캐시)
 PRESETS_DIR = "presets"            # 앱 데이터 아래 presets/<게임>.json (이름 붙인 모드 묶음 = 공유 코드)
+KINDS_DIR = "kinds"                # 앱 데이터 아래 kinds/<게임>.json (직접 정한 모드 종류)
 PRESET_NAME_MAX = 40               # 프리셋 이름 글자 수 상한
 
 # 창작마당 자동 구독(steamugc) — 게임 폴더의 steam_api64.dll 을 빌려 쓴다

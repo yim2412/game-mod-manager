@@ -10,6 +10,9 @@
     python tools/gm.py status  <slug>
     python tools/gm.py log     [slug] [-n 20]         # 최근 변경 기록
     python tools/gm.py mods    <slug> [--source workshop]
+    python tools/gm.py kinds   <slug> [종류]              # 종류별 모드 수. 종류를 주면 그 모드들
+    python tools/gm.py kind-set <slug> <종류|자동> <ID...>  # 종류를 직접 정한다
+    python tools/gm.py kinds-import <slug> <종류.json>     # {모드 id 또는 창작마당 번호: 종류} 를 한 번에
     python tools/gm.py enable  <slug> <ID...> [--yes]  # 기본은 미리 보기. ID 는 게임 식별자 또는 창작마당 번호
     python tools/gm.py disable <slug> <ID...> [--yes]
     python tools/gm.py tr-list   <slug> [--all]           # 번역이 필요한 모드와 문구 수
@@ -27,7 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scan_games  # noqa: E402
 import adapters  # noqa: E402
-from core import adapter, backup, catalog, fork, journal, lock, paths, running, safeio, settings  # noqa: E402
+from core import adapter, backup, catalog, fork, journal, kinds, lock, paths, running, safeio, settings  # noqa: E402
 
 
 def _game(slug: str) -> catalog.Game:
@@ -173,6 +176,50 @@ def cmd_mods(a):
             print(f"         [주의] {m.extra['note']}")
     print(f"[OK] {len(mods)}개 · 켜짐 {counts.get(True, 0)} · 꺼짐 {counts.get(False, 0)} · 기록 없음(꺼짐*) {counts.get(None, 0)}"
           + (f" · 주의 {notes}" if notes else ""))
+    return 0
+
+
+def _pick(ad, mods, token):
+    found = ad.find(token, mods)
+    if not found:
+        raise SystemExit(f"[FAIL] 모드를 못 찾았다: {token}")
+    return found
+
+
+def cmd_kinds(a):
+    ad = adapters.get(_game(a.slug))
+    mods = ad.list_mods()
+    got = kinds.resolve(ad, mods)
+    if a.kind is None:
+        for name, n in kinds.counts(ad, got):
+            print(f"{n:>4}  {name}")
+        print(f"[OK] {len(mods)}개 · 직접 정한 것 {sum(k.manual for k in got.values())}")
+        return 0
+    if a.kind not in ad.KINDS:
+        raise SystemExit(f"[FAIL] 없는 종류다: {a.kind} (쓸 수 있는 것: {', '.join(ad.KINDS)})")
+    show = [m for m in mods if got[m.id].name == a.kind]
+    for m in show:
+        print(f"{MARK[m.extra.get('enabled')]} {'직접 ' if got[m.id].manual else ''}{_label(m)}")
+    print(f"[OK] {a.kind} {len(show)}개")
+    return 0
+
+
+def cmd_kind_set(a):
+    ad = adapters.get(_game(a.slug))
+    mods = ad.list_mods()
+    want = None if a.kind == "자동" else a.kind
+    n = kinds.set_kinds(ad, {m.id: want for t in a.ids for m in _pick(ad, mods, t)})
+    print(f"[OK] 종류를 바꾼 모드 {n}개 → {a.kind}")
+    return 0
+
+
+def cmd_kinds_import(a):
+    import json
+    ad = adapters.get(_game(a.slug))
+    mods = ad.list_mods()
+    data = json.loads(Path(a.file).read_text(encoding="utf-8-sig"))
+    n = kinds.set_kinds(ad, {m.id: v for t, v in data.items() for m in _pick(ad, mods, t)})
+    print(f"[OK] 종류를 바꾼 모드 {n}개")
     return 0
 
 
@@ -459,6 +506,10 @@ def main(argv=None) -> int:
     s = sub.add_parser("status"); s.add_argument("slug"); s.set_defaults(f=cmd_status)
     s = sub.add_parser("log"); s.add_argument("slug", nargs="?"); s.add_argument("-n", type=int, default=20); s.set_defaults(f=cmd_log)
     s = sub.add_parser("mods"); s.add_argument("slug"); s.add_argument("--source", choices=["official", "workshop", "local", "dev"]); s.set_defaults(f=cmd_mods)
+    s = sub.add_parser("kinds"); s.add_argument("slug"); s.add_argument("kind", nargs="?"); s.set_defaults(f=cmd_kinds)
+    s = sub.add_parser("kind-set"); s.add_argument("slug"); s.add_argument("kind", help="종류 이름, 또는 자동")
+    s.add_argument("ids", nargs="+"); s.set_defaults(f=cmd_kind_set)
+    s = sub.add_parser("kinds-import"); s.add_argument("slug"); s.add_argument("file"); s.set_defaults(f=cmd_kinds_import)
     for name, fn in (("enable", cmd_enable), ("disable", cmd_disable)):
         s = sub.add_parser(name); s.add_argument("slug"); s.add_argument("ids", nargs="+", help="게임 식별자 또는 창작마당 번호")
         s.add_argument("--yes", action="store_true"); s.add_argument("--reason"); s.set_defaults(f=fn)

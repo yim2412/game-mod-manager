@@ -16,6 +16,9 @@ from . import backup, catalog, journal, lock, running
 GameRunning = running.GameRunning  # 예전 이름으로 잡던 곳을 위해
 
 
+OTHER = "기타"                # 종류를 못 정한 모드. 모든 어댑터의 KINDS 에 있다
+
+
 @dataclass
 class Mod:
     id: str                     # 게임이 상태 파일에 쓰는 식별자 (RimWorld packageId 등)
@@ -62,6 +65,9 @@ def _unique(ps: list[Path]) -> list[Path]:
 
 
 class GameAdapter:
+    KINDS: tuple[str, ...] = (OTHER,)          # 이 게임의 모드 종류, 보여 줄 차례대로
+    ALWAYS_ON: frozenset[str] = frozenset()    # 끌 수 없는 모드. 한꺼번에 끌 때 건너뛴다
+
     def __init__(self, game: catalog.Game):
         self.game = game
 
@@ -86,6 +92,10 @@ class GameAdapter:
     def normalize(self, s: State) -> State:
         """비교 전에 맞출 모양. 로드 순서가 없는 게임(문명 6)은 정렬한다. 기본은 그대로(순서가 뜻이 있다)."""
         return s
+
+    def auto_kind(self, m: Mod) -> str | None:
+        """모드 파일을 읽어 정한 대표 종류(KINDS 중 하나). 모르면 None. 읽기만 한다."""
+        return None
 
     # --- 공통 도우미 ---
     def find(self, token: str, mods: list[Mod] | None = None) -> list[Mod]:

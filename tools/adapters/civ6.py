@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 from core import adapter, safeio
-from core.adapter import Mod, State
+from core.adapter import OTHER, Mod, State
 
 WORKSHOP_RE = re.compile(r"workshop/content/289070/(\d+)/", re.I)
 LOCALES = ("ko_KR", "en_US")      # 이름을 찾는 순서
@@ -41,7 +41,84 @@ def _source(path: str | None) -> tuple[str, str | None]:
     return "local", None
 
 
+WONDER, NATURE, CIV, UNIT, BUILDING, RESOURCE, MAP, RULE, UI, ART, TEXT, SCENARIO, EXPANSION = KINDS = (
+    "불가사의", "자연경관", "문명·지도자", "유닛", "건물·특수지구", "자원·시설", "지도", "규칙 조정", "화면·편의", "그래픽·소리",
+    "번역", "시나리오·게임 모드", "확장팩")
+# 공식 콘텐츠는 게임 폴더 기준 상대 경로라 이름으로 가른다. 여기 안 걸리면 문명·지도자 팩이다(실측 42개)
+OFFICIAL_KINDS = [(re.compile(r"/Expansion\d", re.I), EXPANSION), (re.compile(r"Scenario|Tutorial|Mode[^/]*/|TreeRandomizer", re.I), SCENARIO),
+                  (re.compile(r"/ScoutCat/", re.I), UNIT), (re.compile(r"/VikingsLandmarks/", re.I), NATURE)]
+FILE_RE = re.compile(r"<File\b[^>]*>([^<]+)</File>")
+ACTION_RE = re.compile(r"<(AddUserInterfaces|UserInterface|ReplaceUIScript|ImportFiles|UpdateArt|UpdateAudio|UpdateDatabase|UpdateText"
+                       r"|AddGameplayScripts|GameplayScripts|UpdateIcons|UpdateColors)\b")
+COMMENT_RE = {".xml": re.compile(r"<!--.*?-->", re.S), ".sql": re.compile(r"--[^\n]*|/\*.*?\*/", re.S)}
+XML_TABLE_RE = re.compile(r"<(\w+)>\s*(?=<(?:Row|Replace)\b)(.*?)</\1>", re.S)
+SQL_INSERT_RE = re.compile(r"\b(?:INSERT\s+(?:OR\s+\w+\s+)?|REPLACE\s+)INTO\s+[\"'`\[]?(\w+)([^;]*)", re.I)
+# XML 은 값이 참인지까지 본다. SQL 은 값의 자리를 세기 어려워 그 칸을 채우는지만 본다
+FLAG_XML = r"\b%s\s*=\s*[\"'](?:true|1)[\"']|<%s>\s*(?:true|1)\s*<"
+
+
+def table_rows(text: str, suffix: str) -> dict[str, str]:
+    """표 이름 → 그 표에 넣는 줄들의 글. 줄을 지우거나 고치는 것(Update·Delete)은 세지 않는다."""
+    text = COMMENT_RE[suffix].sub("", text)
+    out: dict[str, str] = {}
+    for name, body in (SQL_INSERT_RE if suffix == ".sql" else XML_TABLE_RE).findall(text):
+        out[name] = out.get(name, "") + body
+    return out
+
+
+def _flag(body: str, col: str, suffix: str) -> bool:
+    return bool(re.search(rf"\b{col}\b" if suffix == ".sql" else FLAG_XML % (col, col), body, re.I))
+
+
+def kind_of_modinfo(path: Path) -> str | None:
+    """modinfo 가 부르는 파일이 무엇을 '새로 넣는지'로 정한다. 여럿이면 앞의 것이 대표다(불가사의에 딸린 유닛 등)."""
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    acts = set(ACTION_RE.findall(text))
+    tables: set[str] = set()
+    wonder = nature = False
+    for name in dict.fromkeys(f.strip().replace("\\", "/") for f in FILE_RE.findall(text)):
+        f = path.parent / name
+        suffix = f.suffix.lower()
+        if suffix not in COMMENT_RE or not f.is_file():
+            continue
+        rows = table_rows(f.read_text(encoding="utf-8-sig", errors="replace"), suffix)
+        tables |= rows.keys()
+        wonder |= _flag(rows.get("Buildings", ""), "IsWonder", suffix)
+        nature |= _flag(rows.get("Features", ""), "NaturalWonder", suffix)
+    if wonder:
+        return WONDER
+    if tables & {"Civilizations", "Leaders"}:
+        return CIV
+    if "Maps" in tables:
+        return MAP
+    if nature:
+        return NATURE
+    for names, kind in (({"Units"}, UNIT), ({"Buildings", "Districts"}, BUILDING), ({"Resources", "Improvements"}, RESOURCE)):
+        if tables & names:
+            return kind
+    if acts & {"AddUserInterfaces", "UserInterface", "ReplaceUIScript"}:
+        return UI
+    db, art = "UpdateDatabase" in acts, acts & {"UpdateArt", "UpdateAudio", "UpdateIcons", "UpdateColors"}
+    if db and acts & {"AddGameplayScripts", "GameplayScripts"}:
+        return RULE
+    if art and not db:
+        return ART
+    if "ImportFiles" in acts:      # 게임의 화면 파일을 통째로 갈아 끼우는 방식
+        return UI
+    if db or acts & {"AddGameplayScripts", "GameplayScripts"}:
+        return RULE
+    return TEXT if "UpdateText" in acts else None
+
+
 class Civ6Adapter(adapter.GameAdapter):
+    KINDS = (*KINDS, OTHER)
+
+    def auto_kind(self, m: Mod) -> str | None:
+        if m.source == "official":
+            p = m.path.as_posix()
+            return next((k for rx, k in OFFICIAL_KINDS if rx.search(p)), CIV)
+        return kind_of_modinfo(m.path)
+
     def db(self) -> Path:
         return self.game.config_files[0]
 

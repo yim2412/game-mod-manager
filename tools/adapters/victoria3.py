@@ -10,10 +10,11 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from core import adapter, safeio
-from core.adapter import Mod, State
+from core.adapter import OTHER, Mod, State
 
 CONTENT_LOAD = "content_load.json"
 SOURCES = {"steam": "workshop", "local": "local"}
@@ -23,7 +24,55 @@ class Vic3Error(adapter.AdapterError):
     pass
 
 
+ECON, WAR, POPS, MAP, AUTO, UI, PERF, TEXT, BASE = KINDS = (
+    "경제·건설", "전쟁·외교", "인구·문화", "지도·역사", "자동화·편의", "화면", "성능", "번역", "기반(라이브러리)")
+# 제작자가 붙인 태그(.metadata/metadata.json). 앞에서부터 처음 아는 것. Gameplay·Balance 처럼 뜻이 넓은 것은 넣지 않는다.
+# 44개 중 35개는 태그가 비어 있어(2026-12-30 실측) 나머지는 폴더로 가른다
+TAG_KINDS = {"ui": UI, "translation": TEXT, "utilities": BASE, "economy and buildings": ECON, "trade": ECON, "technologies": ECON,
+             "warfare": WAR, "diplomacy": WAR, "pops": POPS, "culture": POPS, "map": MAP, "historical": MAP,
+             "quality of life": AUTO}
+# common/ 아래 무엇을 넣는지. 앞의 것이 먼저
+COMMON_KINDS = [({"strait_definitions"}, MAP), ({"cultures", "discrimination_traits", "religions"}, POPS),
+                ({"mobilization_options", "combat_unit_types", "diplomatic_actions", "diplomatic_plays"}, WAR),
+                ({"scripted_buttons"}, AUTO),
+                ({"buildings", "building_groups", "production_methods", "company_types", "goods", "technology"}, ECON)]
+
+# 이름만 봐도 확실한 것. 화면 모드도 common/ 을 같이 넣어 폴더로는 안 갈린다(GORA UI)
+TITLE_KINDS = [(re.compile(r"\bUI\b"), UI), (re.compile(r"\b(cpu|performance fix|optimi[sz]\w*)\b", re.I), PERF)]
+
+
+def _folders(p: Path) -> set[str]:
+    return {x.name.lower() for x in p.iterdir() if x.is_dir()} if p.is_dir() else set()
+
+
+def kind_of_folder(p: Path, title: str = "") -> str | None:
+    try:
+        tags = json.loads((p / ".metadata" / "metadata.json").read_text(encoding="utf-8-sig")).get("tags") or []
+    except (OSError, ValueError, AttributeError):
+        tags = []
+    hit = next((TAG_KINDS[t.lower()] for t in tags if isinstance(t, str) and t.lower() in TAG_KINDS), None)
+    if hit:
+        return hit
+    top = {n for n in _folders(p) if not n.startswith(".")}
+    if top == {"localization"}:
+        return TEXT
+    hit = next((k for rx, k in TITLE_KINDS if rx.search(title)), None)
+    if hit:
+        return hit
+    if "gui" in top and "common" not in top:
+        return UI
+    if "map_data" in top:
+        return MAP
+    common = _folders(p / "common")
+    return next((k for names, k in COMMON_KINDS if names & common), None)
+
+
 class Victoria3Adapter(adapter.GameAdapter):
+    KINDS = (*KINDS, OTHER)
+
+    def auto_kind(self, m: Mod) -> str | None:
+        return kind_of_folder(m.path, m.title or "")
+
     def db(self) -> Path:
         return self.game.config_files[0]
 

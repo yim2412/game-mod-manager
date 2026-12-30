@@ -122,7 +122,7 @@ class WindowSmoke(Civ6Base):
         r = self.row_of("eeee-new")
         self.assertEqual(self.w.table.item(r, 0).checkState(), Qt.CheckState.Unchecked)
         self.assertIn("기록 없음", self.w.table.item(r, 0).toolTip())
-        self.assertIn("게임에서 꺼짐", self.w.table.item(r, 5).text())
+        self.assertIn("게임에서 꺼짐", self.w.table.item(r, window.COL_NOTE).text())
         self.click("eeee-new", True)
         self.assertEqual(self.w.table.item(r, 0).toolTip(), "")
         self.click("eeee-new", False)
@@ -148,6 +148,95 @@ class WindowSmoke(Civ6Base):
         self.assertEqual(self.w.table.rowCount(), 1)
         self.w.filter.setCurrentText("꺼짐")
         self.assertEqual(self.w.table.rowCount(), 3)  # 기록 없음도 꺼짐으로 보인다
+
+    # ---------- 종류 ----------
+    def kind_items(self):
+        return [self.w.kind.itemText(i) for i in range(self.w.kind.count())]
+
+    def pick_kind(self, name):
+        self.w.kind.setCurrentIndex(self.w.kind.findData(name))
+
+    def test_kind_column_filter_and_counts(self):
+        self.assertEqual(self.kind_items(), ["전체", "시나리오·게임 모드 (1)", "확장팩 (1)", "기타 (4)"])
+        r = self.row_of("AAAA-DLC")
+        self.assertEqual(self.w.table.item(r, window.COL_KIND).text(), "확장팩")
+        self.assertIn("자동으로", self.w.table.item(r, window.COL_KIND).toolTip())
+        self.assertFalse(self.w.kind_on_btn.isEnabled() or self.w.kind_off_btn.isEnabled())   # 전체에서는 한꺼번에 못 바꾼다
+        self.w._set_shown(False)
+        self.assertFalse(self.w.view.dirty())
+        self.pick_kind("기타")
+        self.assertEqual(self.w.table.rowCount(), 4)
+        self.assertTrue(self.w.kind_on_btn.isEnabled() and self.w.kind_off_btn.isEnabled())
+        self.w.search.setText("없는 이름")
+        self.assertFalse(self.w.kind_on_btn.isEnabled())
+
+    def test_set_kind_by_menu_saves_and_can_go_back(self):
+        self.click("cccc-ws1", False)
+        menu = self.w._kind_menu(["cccc-ws1", "dddd-ws2"])
+        sub, back = menu.actions()
+        self.assertIn("2개", sub.text())
+        self.assertFalse(back.isEnabled())
+        self.assertEqual([a.text() for a in sub.menu().actions() if a.isChecked()], ["기타"])
+        next(a for a in sub.menu().actions() if a.text() == "불가사의").trigger()
+        self.assertIn("불가사의 (2)", self.kind_items())
+        self.assertTrue(self.w.view.dirty())                               # 체크해 둔 것은 그대로다
+        self.assertEqual(group_rows(self.db, 1)["cccc-ws1"], 0)            # 게임 파일은 안 바뀐다
+        self.pick_kind("불가사의")
+        self.assertEqual(self.w.table.rowCount(), 2)
+        self.assertIn("직접", self.w.table.item(0, window.COL_KIND).toolTip())
+        self.w.reload_btn.click()
+        self.wait(lambda: not self.w.runner.busy())
+        self.assertEqual((self.w.kind.currentData(), self.w.table.rowCount()), ("불가사의", 2))   # 다시 불러와도 남는다
+        back = self.w._kind_menu(["cccc-ws1", "dddd-ws2"]).actions()[1]
+        self.assertTrue(back.isEnabled())
+        back.trigger()
+        self.assertNotIn("불가사의 (2)", self.kind_items())
+        self.assertEqual((self.w.kind.currentIndex(), self.w.table.rowCount()), (0, 6))          # 없어진 종류면 전체로
+
+    def test_right_click_menu_uses_selected_rows(self):
+        from PySide6.QtCore import QPoint
+        seen = []
+        with Patch(self.w, "_kind_menu", lambda ids: (seen.append(ids), SimpleNamespace(exec=lambda pos: None))[1]):
+            self.w.table.clearSelection()
+            self.w.table.customContextMenuRequested.emit(QPoint(5, 5))     # 고른 줄이 없으면 안 뜬다
+            self.assertEqual(seen, [])
+            self.w.table.selectRow(self.row_of("dddd-ws2"))
+            self.w.table.customContextMenuRequested.emit(QPoint(5, 5))
+        self.assertEqual(seen, [["dddd-ws2"]])
+
+    def test_bulk_touches_only_shown_rows_then_apply(self):
+        self.w.view.set_kind(["cccc-ws1", "dddd-ws2", "ffff-ws2b"], "불가사의")
+        self.w._fill_kinds()
+        self.pick_kind("불가사의")
+        self.w.search.setText("222")                                       # cccc-ws1 은 가려진다
+        self.assertIn("2개", self.w.kind_off_btn.toolTip())
+        self.w.kind_off_btn.click()
+        self.assertEqual({m.id for m in self.w.view.pending()[1]}, {"ffff-ws2b"})
+        self.w.search.setText("")
+        self.w.kind_on_btn.click()
+        self.assertEqual([[m.id for m in x] for x in self.w.view.pending()], [["dddd-ws2"], []])
+        self.assertEqual(group_rows(self.db, 1)["dddd-ws2"], 1)            # 적용 전에는 그대로
+        self.w._apply()
+        self.wait(lambda: not self.w.runner.busy())
+        self.assertEqual(group_rows(self.db, 1)["dddd-ws2"], 0)
+        self.assertEqual(self.errors, [])
+
+    def test_bulk_off_skips_mods_that_cannot_be_off(self):
+        with Patch(type(self.w.view.ad), "ALWAYS_ON", frozenset({"AAAA-DLC"})):
+            self.assertEqual(self.w.view.set_many(["AAAA-DLC", "cccc-ws1", "eeee-new"], False), 1)
+            self.assertTrue(self.w.view.want["AAAA-DLC"])
+            self.w.view.discard()
+            self.assertEqual(self.w.view.set_many(["AAAA-DLC", "eeee-new"], True), 1)
+
+    def test_kind_choice_resets_for_another_game(self):
+        self.pick_kind("기타")
+        other = self.game.__class__(appid="1", slug="test-civ2", config_files=[self.db], save_dirs=[])
+        self.entries[1].game = other
+        with Patch(model.adapters, "REGISTRY", {**model.adapters.REGISTRY, "test-civ2": type(self.w.view.ad)}):
+            self.w.games.setCurrentRow(1)
+            self.wait(lambda: not self.w.runner.busy())
+        self.assertEqual(self.w.kind.currentIndex(), 0)
+        self.assertEqual(self.w.table.rowCount(), 6)
 
     def test_restore_from_backup_tab(self):
         self.click("cccc-ws1", False)

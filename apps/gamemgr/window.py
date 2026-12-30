@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QSplitter, QTableWidget,
+                               QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QSplitter, QTableWidget,
                                QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from model import GameView, backups_of, game_entries, human_error, recent_log
@@ -28,6 +28,9 @@ ROLE_ID = Qt.ItemDataRole.UserRole
 CHANGED_BG = QBrush(QColor(theme.CHANGED_BG))
 ON_BG = QBrush(QColor(theme.ON_BG))
 OFF_BG = QBrush(QColor(theme.OFF_BG))
+# 모드 표의 칸 차례
+COL_ON, COL_ORDER, COL_NAME, COL_KIND, COL_SOURCE, COL_WID, COL_NOTE = range(7)
+ALL_KINDS = "전체"
 FILTERS = ["전체", "켜짐", "꺼짐", "기록 없음", "주의 있음", "바꾼 것"]
 STATE_TEXT = {True: "켜짐", False: "꺼짐", None: "꺼짐(기록 없음)"}
 # 문명 6에서 실측(2026-11-29): 구성에 기록이 없는 모드를 게임은 '비활성화 콘텐츠'에 둔다 → 화면도 꺼짐으로 보여 준다
@@ -83,6 +86,7 @@ class MainWindow(QMainWindow):
         help_menu.addAction("정보…", self.show_about)
         self._upd = None
         self._theme_slug = None
+        self._kind_slug = None      # 종류 목록이 지금 어느 게임 것인지
         self._update_url = RELEASES_URL
         self.update_btn = QPushButton("")
         self.update_btn.setObjectName("primary")
@@ -218,23 +222,36 @@ class MainWindow(QMainWindow):
         self.filter.currentIndexChanged.connect(lambda _i: self._fill_table())
         bar.addWidget(QLabel("찾기"))
         bar.addWidget(self.search, 1)
+        self.kind = NoScrollComboBox()
+        self.kind.setSizeAdjustPolicy(NoScrollComboBox.SizeAdjustPolicy.AdjustToContents)   # 개수까지 안 잘리게
+        self.kind.currentIndexChanged.connect(lambda _i: self._fill_table())
+        self.kind_on_btn = QPushButton("모두 켜기")
+        self.kind_on_btn.clicked.connect(lambda: self._set_shown(True))
+        self.kind_off_btn = QPushButton("모두 끄기")
+        self.kind_off_btn.clicked.connect(lambda: self._set_shown(False))
+        bar.addWidget(QLabel("종류"))
+        bar.addWidget(self.kind)
+        bar.addWidget(self.kind_on_btn)
+        bar.addWidget(self.kind_off_btn)
         bar.addWidget(QLabel("보기"))
         bar.addWidget(self.filter)
         v.addLayout(bar)
 
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["켜기", "순서", "이름", "출처", "창작마당", "바뀜 / 주의"])
-        for col in (2, 5):   # 글이 왼쪽에 붙는 칸은 머리글도 왼쪽(가운데면 이름과 어긋나 보인다)
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(["켜기", "순서", "이름", "종류", "출처", "창작마당", "바뀜 / 주의"])
+        for col in (COL_NAME, COL_NOTE):   # 글이 왼쪽에 붙는 칸은 머리글도 왼쪽(가운데면 이름과 어긋나 보인다)
             self.table.horizontalHeaderItem(col).setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         _style_table(self.table)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         h = self.table.horizontalHeader()
-        h.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        for col in (0, 1, 3, 4):
+        h.setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Stretch)
+        for col in (COL_ON, COL_ORDER, COL_KIND, COL_SOURCE, COL_WID):
             h.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)   # 내용 너비 + 여백(_fit_columns). QSS ::item 여백은 줄 강조색을 덮는다
-        h.setSectionResizeMode(5, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(5, 280)
+        h.setSectionResizeMode(COL_NOTE, QHeaderView.ResizeMode.Interactive)
+        self.table.setColumnWidth(COL_NOTE, 280)
         self.table.itemChanged.connect(self._on_check)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._show_kind_menu)
         v.addWidget(self.table, 1)
 
         bottom = QHBoxLayout()
@@ -280,14 +297,71 @@ class MainWindow(QMainWindow):
         self.view, on, self.names = result
         self.run_label.setText(f"● 실행 중: {', '.join(on)}" if on else "● 꺼져 있음")
         self.run_label.setStyleSheet(f"color: {theme.BAD if on else theme.GOOD};")
-        self.table.setColumnHidden(1, not self.view.has_order)
+        self.table.setColumnHidden(COL_ORDER, not self.view.has_order)
+        self._fill_kinds()
         self._fill_table()
         self._refresh_side_tabs()
         n = len(self.view.mods)
         on_n = sum(1 for m in self.view.mods if m.extra.get("enabled"))
         self.statusBar().showMessage(f"모드 {n}개 · 켜짐 {on_n}" + (" · 게임이 켜져 있어 적용할 수 없습니다" if on else ""))
 
+    # ---------- 종류 ----------
+    def _fill_kinds(self):
+        """있는 종류만 개수와 함께. 고르던 종류가 아직 있으면 그대로 두고, 다른 게임으로 갔으면 전체로."""
+        slug = self.view.game.slug
+        cur = self.kind.currentData() if self._kind_slug == slug else None
+        self._kind_slug = slug
+        self.kind.blockSignals(True)
+        self.kind.clear()
+        self.kind.addItem(ALL_KINDS, None)
+        for name, n in self.view.kind_counts():
+            self.kind.addItem(f"{name} ({n})", name)
+        self.kind.setCurrentIndex(max(self.kind.findData(cur), 0))
+        self.kind.blockSignals(False)
+
+    def _shown_ids(self) -> list[str]:
+        return [self.table.item(r, COL_ON).data(ROLE_ID) for r in range(self.table.rowCount())]
+
+    def _set_shown(self, on: bool):
+        """지금 표에 보이는 모드만 — 찾기·보기로 가려진 모드는 건드리지 않는다. 체크만 바꾸고, 파일은 적용에서."""
+        if self.view is None or self.kind.currentData() is None or self.runner.busy():
+            return
+        n = self.view.set_many(self._shown_ids(), on)
+        self._fill_table()
+        self.statusBar().showMessage(f"{n}개를 {'켜기' if on else '끄기'}로 골랐습니다. 적용을 눌러야 실제로 바뀝니다." if n else "바꿀 모드가 없습니다.")
+
+    def _kind_menu(self, ids: list[str]) -> QMenu:
+        menu = QMenu(self)
+        sub = menu.addMenu("종류 정하기" + (f" ({len(ids)}개)" if len(ids) > 1 else ""))
+        now = {self.view.kinds[i].name for i in ids}
+        for name in self.view.ad.KINDS:
+            act = sub.addAction(name, lambda n=name: self._set_kind(ids, n))
+            act.setCheckable(True)
+            act.setChecked(now == {name})
+        back = menu.addAction("자동 분류로 되돌리기", lambda: self._set_kind(ids, None))
+        back.setEnabled(any(self.view.kinds[i].manual for i in ids))
+        return menu
+
+    def _show_kind_menu(self, pos):
+        rows = sorted({i.row() for i in self.table.selectionModel().selectedRows()})
+        if self.view is None or not rows or self.runner.busy():
+            return
+        self._kind_menu([self.table.item(r, COL_ON).data(ROLE_ID) for r in rows]).exec(self.table.viewport().mapToGlobal(pos))
+
+    def _set_kind(self, ids: list[str], name: str | None):
+        try:
+            self.view.set_kind(ids, name)
+        except Exception as e:
+            self._show_error("종류를 저장하지 못했습니다", e, "")
+            return
+        self._fill_kinds()
+        self._fill_table()
+        self.statusBar().showMessage(f"{len(ids)}개의 종류를 {name or '자동 분류'}(으)로 바꿨습니다.")
+
     def _visible(self, m) -> bool:
+        k = self.kind.currentData()
+        if k is not None and self.view.kinds[m.id].name != k:
+            return False
         q = self.search.text().strip().lower()
         if q and q not in (m.title or "").lower() and q not in self.names.get(m.id, "").lower() \
                 and q != (m.workshop_id or "") and q not in m.id.lower():
@@ -308,23 +382,28 @@ class MainWindow(QMainWindow):
             chk = _item("")
             chk.setFlags(chk.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             chk.setData(ROLE_ID, m.id)
-            self.table.setItem(r, 0, chk)
+            self.table.setItem(r, COL_ON, chk)
             pos = m.extra.get("position")
-            self.table.setItem(r, 1, _item("" if pos is None else pos + 1, True))
+            self.table.setItem(r, COL_ORDER, _item("" if pos is None else pos + 1, True))
             ko = self.names.get(m.id)
             name = _item(ko or m.title or "(이름 없음)")
             name.setToolTip(f"원래 이름: {m.title}" if ko else "")   # 한국어로 보일 때 원래 이름은 마우스를 올리면
-            self.table.setItem(r, 2, name)
+            self.table.setItem(r, COL_NAME, name)
+            k = self.view.kinds[m.id]
+            kind = _item(k.name)
+            kind.setToolTip(("직접 정한 종류입니다." if k.manual else "모드 파일을 보고 자동으로 정한 종류입니다.") +
+                            " 줄을 오른쪽 클릭하면 바꿀 수 있습니다.")
+            self.table.setItem(r, COL_KIND, kind)
             src = _item({"workshop": "창작마당", "official": "공식", "local": "로컬"}.get(m.source, m.source))
             src.setForeground(QBrush(QColor(theme.SOURCE_COLORS.get(m.source, theme.TEXT_DIM))))
-            self.table.setItem(r, 3, src)
+            self.table.setItem(r, COL_SOURCE, src)
             wid = _item(m.workshop_id or "")
             wid.setForeground(QBrush(QColor(theme.TEXT_DIM)))
-            self.table.setItem(r, 4, wid)
-            self.table.setItem(r, 5, _item(""))
+            self.table.setItem(r, COL_WID, wid)
+            self.table.setItem(r, COL_NOTE, _item(""))
             self._paint_row(r, m)
         self._filling = False
-        _fit_columns(self.table, (0, 1, 3, 4))
+        _fit_columns(self.table, (COL_ON, COL_ORDER, COL_KIND, COL_SOURCE, COL_WID))
         self._update_pending()
 
     def _paint_row(self, r, m):
@@ -333,10 +412,10 @@ class MainWindow(QMainWindow):
         self.table.item(r, 0).setToolTip(UNDECIDED_TIP if want is None else "")
         note = m.extra.get("note") or ("설정 기록 없음 (게임에서 꺼짐)" if want is None else "")
         changed = want != orig
-        self.table.item(r, 5).setText((f"{STATE_TEXT[orig]} → {STATE_TEXT[want]}" if changed else "") +
+        self.table.item(r, COL_NOTE).setText((f"{STATE_TEXT[orig]} → {STATE_TEXT[want]}" if changed else "") +
                                       ("  ⚠ " + note if note else ""))
-        self.table.item(r, 5).setToolTip(note)
-        self.table.item(r, 5).setForeground(QBrush(QColor(theme.WARN)) if note and not changed else QBrush())
+        self.table.item(r, COL_NOTE).setToolTip(note)
+        self.table.item(r, COL_NOTE).setForeground(QBrush(QColor(theme.WARN)) if note and not changed else QBrush())
         bold = QFont(self.table.font())
         bold.setBold(changed)
         # 켤 줄은 초록, 끌 줄은 빨강 — 바꾼 방향이 색으로 보이게
@@ -367,6 +446,11 @@ class MainWindow(QMainWindow):
         busy = self.runner.busy()
         self.apply_btn.setEnabled(dirty and not busy)
         self.discard_btn.setEnabled(dirty and not busy)
+        picked = self.view is not None and self.kind.currentData() is not None
+        for b, word in ((self.kind_on_btn, "켭니다"), (self.kind_off_btn, "끕니다")):
+            b.setEnabled(picked and not busy and self.table.rowCount() > 0)
+            b.setToolTip(f"지금 보이는 모드 {self.table.rowCount()}개를 모두 {word}. 적용을 눌러야 실제로 바뀝니다." if picked else
+                         "먼저 종류를 고르세요.")
         self.reload_btn.setEnabled(not busy and self.entry is not None)
         self.names_btn.setEnabled(not busy and self.view is not None)
         self.copy_code_btn.setEnabled(not busy and self.view is not None)

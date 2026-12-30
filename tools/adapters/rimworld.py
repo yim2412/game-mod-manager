@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from core import adapter, safeio
-from core.adapter import Mod, State
+from core.adapter import OTHER, Mod, State
 
 CORE = "ludeon.rimworld"
 # 본편·DLC 의 About.xml 에는 <name> 이 없다(본편 실측) — 알아보기 쉬운 이름으로
@@ -126,7 +126,42 @@ def sort_load_order(active: list[str], rules: dict[str, tuple[list[str], list[st
     return out
 
 
+COLONY, COMBAT, BUILD, AUTO, UI, ART, PERF, TEXT, BASE, OFFICIAL = KINDS = (
+    "정착민·생활", "전투", "건설·물건", "자동화·편의", "화면·정보", "그래픽·소리", "성능", "번역", "기반(라이브러리)", "본편·DLC")
+# 림월드 모드는 대부분 C# 코드(Assemblies)라 파일로는 무엇을 하는지 모른다 → 폴더로 확실한 것만 가르고 나머지는 이름의 낱말로.
+# 앞의 것이 먼저다('Melee Animation' 은 그림, 'Nice Bill Tab' 은 화면)
+NAME_KINDS = [(re.compile(rx, re.I), k) for rx, k in (
+    (r"\b(harmony|hugslib|framework|library|core lib)\b", BASE),
+    (r"\b(performance|optimi[sz]\w*|fps)\b", PERF),
+    (r"\b(translat\w+|language|korean)\b|한국어|한글", TEXT),
+    (r"\b(animations?|textures?|graphics?|music|sounds?|flash|flames|retexture|hair\w*)\b", ART),
+    (r"\b(tab|tabs|hud|ui|interface|panel|minimap|menu|preview|visible|clock|camera\w*|bubbles|colou?rs)\b|hud$", UI),
+    (r"\b(auto\w*|smart\w*|quick|select|haul|allow|bulk)\b", AUTO),
+    (r"\b(combat|weapons?|guns?|melee|raids?|turrets?|armou?r|destroy)\b", COMBAT),
+    (r"\b(doors?|construct\w*|furniture|storage|rooms?|walls?|stack|stuff|build\w*)\b", BUILD),
+    (r"\b(animals?|apparel|clothes|romance|relations?|food|drugs?|medic\w*|treatment|traits?|races?|colony|colonists?|pawns?)\b", COLONY))]
+
+
+def kind_of_mod(folder: Path, title: str) -> str | None:
+    have = {x.name.lower() for x in folder.iterdir() if x.is_dir()}
+    for d in folder.iterdir():           # 판마다 따로 둔 내용(1.6/Assemblies)
+        if d.is_dir() and re.fullmatch(r"v?1\.\d|common", d.name, re.I):
+            have |= {y.name.lower() for y in d.iterdir() if y.is_dir()}
+    content = have & {"assemblies", "defs", "patches", "textures", "sounds", "languages"}
+    if content == {"languages"}:
+        return TEXT
+    if content and content <= {"textures", "sounds", "languages"}:
+        return ART
+    return next((k for rx, k in NAME_KINDS if rx.search(title)), None)
+
+
 class RimWorldAdapter(adapter.GameAdapter):
+    KINDS = (*KINDS, OTHER)
+    ALWAYS_ON = frozenset({CORE})
+
+    def auto_kind(self, m: Mod) -> str | None:
+        return OFFICIAL if m.source == "official" else kind_of_mod(m.path, m.title or "")
+
     # ---------- 경로 ----------
     def config_path(self) -> Path:
         st = self.game.dirs.get("state") or []

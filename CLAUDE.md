@@ -48,6 +48,8 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | (게임별 테마) | `theme.palette(slug)` → `build_qss` → `apply_game(창, slug)`. **앱 전체가 아니라 창에만** 입힌다 — 앱 전체에 입히면 모든 위젯을 다시 그려 테스트가 17초 → 36초(실측). 게임이 바뀔 때만 입힌다. 밝은 강조색(금색·초록)은 진한 글자·진한 체크(`check_dark.svg`) |
 | (창 크기) | 처음 `WINDOW_DEFAULT`(1600×900, 화면보다 크면 화면의 90%), 최소 `WINDOW_MIN`(1000×600), 끌 때 `window.json` 에 saveGeometry. 깨지면 기본 크기. 테스트의 가상 화면은 800×800 이라 폭이 줄어든다 — 높이로 잰다 |
 | `tests/test_theme.py` | 색 숫자가 테마 밖에 없는지(검사기 자체도 먼저 잰다) · QSS 글꼴 없음 · 그림 파일과 spec 의 `assets` |
+| `tools/core/kinds.py` | **모드 종류**(대표 하나): 직접 정한 것 `%APPDATA%\게임관리\kinds\<게임>.json` 이 자동(`어댑터.auto_kind`)보다 먼저. 종류 이름은 어댑터의 `KINDS`(보여 줄 차례). 어댑터 상태(`State`)·공유 코드·프리셋과 무관 |
+| `tests/test_kinds.py` | 게임별 자동 분류(가짜 모드 파일)·저장·깨진 파일·gm 명령 (창은 `test_app_smoke`) |
 | `tools/core/presets.py` · `apps/gamemgr/preset_ui.py` | **프리셋** = 이름 + 공유 코드 + 저장 시각(`%APPDATA%\게임관리\presets\<게임>.json`, safeio). 적용은 코드 넣기 창을 프리셋 코드로 채워 연다(같은 안전장치). 깨진 파일은 덮어쓰기 전 `.json.broken` |
 | `tests/test_presets.py` | 저장·덮어쓰기·삭제·이름 규칙·다른 게임 코드·깨진 파일 (창은 `test_app_smoke`) |
 | `apps/gamemgr/updatecheck.py` | **새 버전 확인**: GitHub 최신 릴리스 번호만 읽는다(하루 한 번, `update.json`). 실패는 UNKNOWN(최신이라 하지 않음). zip 배포라 자동 설치 없이 페이지만. 응답 속 주소가 우리 저장소가 아니면 열지 않는다. 시작 확인은 `main` 이 부른다(`--smoke` 는 안 부름 → 빌드가 인터넷에 안 나감) |
@@ -110,6 +112,7 @@ python tools/gm.py status rimworld   # 실행 여부·백업 대상 존재·백�
 python tools/gm.py log               # 최근 변경 기록(무엇을 언제 왜)
 python -m unittest discover -s tests
 python tools/gm.py mods civ6         # 모드 목록과 켜짐/꺼짐/미정. enable/disable 은 기본 미리 보기, --yes 로 실제
+python tools/gm.py kinds civ6 [종류] · kind-set civ6 <종류|자동> <ID...> · kinds-import civ6 <종류.json>   # {번호: 종류} 한 번에
 python tools/gm.py share-export civ6 # 지금 켜진 모드 → 공유 코드 한 줄
 python tools/gm.py share-import civ6 <코드> [--yes] [--subscribe]   # 미리 보기 · 적용 · 없는 모드 구독
 python tools/gm.py preset-list civ6 · preset-save civ6 <이름> · preset-apply civ6 <이름> [--yes] · preset-delete civ6 <이름>
@@ -243,11 +246,18 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 - 실제 주의: Faster Biosculpter Pod → Ideology DLC 없음, Allow Tool → HugsLib 필요(켤 때).
 - **진짜 파일 첫 쓰기와 게임 확인은 아직** — 사용자 확인 후, 게임에서 모드 목록을 보고 판정한다.
 
+**모드 종류 자동 분류 실측 (2026-12-30, 세 게임 모두 읽기만):**
+- 문명 6: 모드가 **새로 넣는 표**로 가른다(`Buildings`+`IsWonder` → 불가사의). 195개 중 기타 0, 어긋난 것 1(Wondrous Wonders). 전체 0.4초라
+  캐시를 두지 않았다. `UPDATE … WHERE IsWonder` 는 고치기만 하는 모드(Pen's Wonder Enhancements)라 세지 않는다. 공식 42개는 경로 이름으로.
+- 빅토리아 3: 제작자 태그는 44개 중 35개가 비어 있다 → 폴더(`common/` 아래 이름)로. 직접 고친 것 10.
+- 림월드: 거의 다 C# 코드라 파일로는 모른다 → 이름의 낱말로. 77개 중 기타 24, 직접 고친 것 26.
+- 이 PC 의 직접 분류는 앱 데이터에만 있다(저장소에 넣지 않는다 — 수집 데이터). 한꺼번에 켜기·끄기는 **보이는 줄만**, 림월드 본편은 `ALWAYS_ON` 이 건너뛴다.
+
 ## 다음 할 일 (살아 있는 계획은 여기 한 곳)
 
 **지금 남은 일 (2026-11-30 새벽 마무리 기준 — 다음 세션은 여기서)**
 1. **림월드 진짜 `ModsConfig.xml` 첫 쓰기** — 작은 모드 하나 켰다 끄기(백업 포함, 게임은 안 켬). **사용자 허락을 받고** 한다.
-2. **0.5.0 릴리스** — 림월드 · 게임 그림 배너/게임별 테마 · 창 크기 기억(1600×900, 최소 1000×600) · 네 게임 제외. CHANGELOG 0.5.0 은 "준비 중"으로 적혀 있다. 1번 뒤에.
+2. **0.5.0 릴리스** — 모드 종류별 보기 · 림월드 · 게임 그림 배너/게임별 테마 · 창 크기 기억(1600×900, 최소 1000×600) · 네 게임 제외. CHANGELOG 0.5.0 은 "준비 중"으로 적혀 있다. 1번 뒤에.
 3. 받은 모드가 게임(런처)을 켜야 목록에 나타나는지 실측 — 공유 코드·프리셋의 "없는 모드 받기" 안내가 기대는 가정. 사용자가 게임 안 할 때.
 4. (작게) 창 코드 전체 변이 측정은 시간 초과 변이가 섞여 30분+ 걸린다 — 돌릴 때는 백그라운드로, 또는 바뀐 줄만 손으로 뒤집기.
 

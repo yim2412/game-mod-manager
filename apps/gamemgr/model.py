@@ -16,7 +16,7 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import adapters  # noqa: E402
-from core import adapter, backup, catalog, fork, journal, lock, paths, presets, running, safeio, share, steamugc  # noqa: E402
+from core import adapter, backup, catalog, fork, journal, kinds, lock, paths, presets, running, safeio, share, steamugc  # noqa: E402
 from core.adapter import Mod  # noqa: E402
 
 
@@ -86,11 +86,13 @@ class GameView:
         self.state = None
         self.want: dict[str, bool | None] = {}
         self.has_order = False
+        self.kinds: dict[str, kinds.Kind] = {}
 
     def load(self) -> None:
         self.mods = self.ad.list_mods()
         self.state = self.ad.read_state()
         self.want = {m.id: m.extra.get("enabled") for m in self.mods}
+        self.kinds = kinds.resolve(self.ad, self.mods)
         self.has_order = any(m.extra.get("position") is not None for m in self.mods)
 
     def original(self, mod_id: str) -> bool | None:
@@ -102,6 +104,27 @@ class GameView:
         orig = self.original(mod_id)
         # 미정(None)을 끄는 것은 바꿀 것이 없다 — 미정으로 되돌려 둔다
         self.want[mod_id] = None if (orig is None and not on) else on
+
+    # ---------- 종류 ----------
+    def kind_counts(self) -> list[tuple[str, int]]:
+        return kinds.counts(self.ad, self.kinds)
+
+    def set_kind(self, ids: list[str], name: str | None) -> int:
+        """종류를 직접 정한다(None 이면 자동으로 되돌린다). 게임 설정과 상관없어 바로 저장한다. 체크해 둔 것은 그대로다."""
+        n = kinds.set_kinds(self.ad, {i: name for i in ids})
+        self.kinds = kinds.resolve(self.ad, self.mods)
+        return n
+
+    def set_many(self, ids: list[str], on: bool) -> int:
+        """여러 모드를 한꺼번에 체크하거나 푼다. 끌 수 없는 모드(림월드 본편)는 건너뛴다. 바뀐 수를 돌려준다."""
+        n = 0
+        for i in ids:
+            if not on and i in self.ad.ALWAYS_ON:
+                continue
+            before = self.want[i]
+            self.set(i, on)
+            n += self.want[i] != before
+        return n
 
     def discard(self) -> None:
         self.want = {m.id: m.extra.get("enabled") for m in self.mods}
