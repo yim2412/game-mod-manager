@@ -289,7 +289,7 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 
 사용자와 정한 다음 순서(2026-11-29): 두 게임 실측 끝 → **GitHub 공개 → 첫 릴리스 v0.1.0 → 번역(0.2.0)**.
 
-공개(2026-11-29 16:52): https://github.com/yim2412/game-mod-manager · 첫 릴리스 v0.1.0(zip 42.5MB, 받은 파일 sha256 = 올린 파일). v0.2.0(한국어 이름, 40MB) · v0.3.0(공유 코드·자동 구독, 41MB) · v0.4.0(프리셋·테마·새 버전 알림, 41MB) · v0.5.0(종류·림월드·게임별 테마, 41MB, 2026-12-31), 모두 받은 파일 sha256 = 올린 파일.
+공개(2026-11-29 16:52): https://github.com/yim2412/game-mod-manager · 첫 릴리스 v0.1.0(zip 42.5MB, 받은 파일 sha256 = 올린 파일). v0.2.0(한국어 이름, 40MB) · v0.3.0(공유 코드·자동 구독, 41MB) · v0.4.0(프리셋·테마·새 버전 알림, 41MB) · v0.5.0(종류·림월드·게임별 테마, 41MB, 2026-12-31) · v0.6.0(모드 상세·림월드 1.7 대응, 41MB, 2027-01-01), 모두 받은 파일 sha256 = 올린 파일.
 **릴리스 절차**: `release.py` → CHANGELOG 날짜 커밋·푸시 → `gh release create v<버전> dist/<zip> --target main --notes-file dist/release-notes.md`
 → `gh release download` 로 받아 sha256 대조. 0.5.0 때 `create` 가 HTTP 500 으로 죽고 태그만 남았다 — 초안이 없는지, 태그가 맞는 커밋인지 보고
 `--verify-tag` 로 다시 올리면 된다. 원격이 붙었으니 완결 단위마다 푸시한다.
