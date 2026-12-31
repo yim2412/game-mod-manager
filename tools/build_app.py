@@ -1,4 +1,4 @@
-"""프로그램을 exe 로 빌드하고, 만든 exe 를 실제로 띄워 확인하고, 바탕화면 바로가기를 만든다.
+"""프로그램을 exe 로 빌드하고, 만든 exe 를 실제로 띄워 확인하고, 저장소 폴더의 바로가기를 갱신한다.
 
     .venv\\Scripts\\python.exe tools\\build_app.py              빌드 + exe 스모크 + 바로가기
     .venv\\Scripts\\python.exe tools\\build_app.py --no-shortcut
@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import ctypes
 import os
 import subprocess
 import sys
@@ -20,14 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "게임관리.spec"
 DIST = ROOT / "dist" / "게임관리"
 EXE = DIST / "게임관리.exe"
-SHORTCUT_NAME = "게임관리.lnk"
+SHORTCUT = ROOT / "게임관리.lnk"   # 바탕화면이 아니라 여기(2026-12-31 사용자가 옮김). git 제외
 SMOKE_TIMEOUT_S = 90
-
-
-def desktop_dir() -> Path:
-    buf = ctypes.create_unicode_buffer(260)
-    ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf)  # CSIDL_DESKTOPDIRECTORY (옮겨져 있을 수 있다)
-    return Path(buf.value)
 
 
 def build() -> bool:
@@ -75,7 +68,7 @@ def smoke() -> bool:
 
 
 def shortcut() -> bool:
-    lnk = desktop_dir() / SHORTCUT_NAME
+    lnk = SHORTCUT
     # 한글 경로를 명령 문자열에 넣으면 PowerShell 이 코드페이지에 따라 깨뜨린다 → 환경변수로 넘긴다
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:GM_LNK);"
           "$s.TargetPath=$env:GM_EXE;$s.WorkingDirectory=$env:GM_DIR;$s.IconLocation=$env:GM_EXE+',0';"
@@ -84,7 +77,7 @@ def shortcut() -> bool:
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=env,
                        capture_output=True, text=True, encoding="oem", errors="replace")
     ok = r.returncode == 0 and lnk.exists()
-    print(f"[{'OK' if ok else 'FAIL'}] 바탕화면 바로가기 {lnk}" + ("" if ok else f"\n{r.stderr}"))
+    print(f"[{'OK' if ok else 'FAIL'}] 바로가기 {lnk}" + ("" if ok else f"\n{r.stderr}"))
     return ok
 
 

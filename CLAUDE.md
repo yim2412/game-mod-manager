@@ -101,7 +101,7 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `apps/gamemgr/window.py` | 창(모드·백업·기록 탭). 파일을 직접 쓰지 않는다 — `model`·`backup.restore` 만, 작업 스레드에서 |
 | `apps/gamemgr/workers.py` | 한 번에 하나만 도는 작업 스레드. 쓰는 중엔 창을 닫지 않고 끝날 때까지 기다린다 |
 | `apps/gamemgr/main.py` | 시작점·크래시 기록(`%APPDATA%\게임관리\crash.log`)·`--smoke <파일>`(빌드한 exe 확인용, 읽기만) |
-| `게임관리.spec` · `tools/build_app.py` | exe 빌드(onedir, `dist/게임관리/`) → exe 스모크 → 바탕화면 바로가기. **`.venv` 파이썬으로만** |
+| `게임관리.spec` · `tools/build_app.py` | exe 빌드(onedir, `dist/게임관리/`) → exe 스모크 → 저장소 폴더의 `게임관리.lnk` 갱신(사용자가 바탕화면에서 옮겨 둔 것, git 제외 — 바탕화면에 새로 만들지 않는다). **`.venv` 파이썬으로만** |
 | `tests/test_app_model.py` · `test_app_smoke.py` | 논리 검증 · 창을 offscreen 으로 띄워 체크→적용→되돌리기(마우스 자동화 없음, 확인 창은 대답을 미리 정함) |
 
 ## 실행 / 스모크
@@ -123,7 +123,7 @@ python tools/gm.py tr-list victoria3 # 번역이 필요한 모드(켜진 다른 
 python tools/gm.py tr-export victoria3 <ID> [--limit N --offset N] [--redo]   # 대화로 번역할 문구 → %APPDATA%\게임관리\translations\…\<모드>.todo.json
 python tools/gm.py tr-import victoria3 <ID> <번역.json>   # {키: 번역} → 기호 검사 → 번역 기억 → 번역 모드 쓰기
 .venv\Scripts\python.exe apps\gamemgr\main.py     # 프로그램(개발 실행)
-.venv\Scripts\python.exe tools\build_app.py       # exe 빌드 → exe 스모크 → 바탕화면 바로가기. 프로그램을 고치면 매번
+.venv\Scripts\python.exe tools\build_app.py       # exe 빌드 → exe 스모크 → 폴더 안 바로가기 갱신. 프로그램을 고치면 매번
 node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로그램 창 테스트가 붙은 뒤 전체 약 30분(2026-11-29 14:12~14:42).
                                      # 고친 파일만 재려면 --files "apps/gamemgr/window.py,apps/gamemgr/model.py" (38개 약 9분, 35개 잡힘)
                                      # 공개 준비 파일(release.py·notice.py·paths.py·catalog.py) 24개 중 23개, 약 3분. 남은 release.py:39 는 동치
@@ -265,7 +265,7 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 
 사용자가 정한 순서: **문명 6 → 빅토리아 3** (2026-11-29). 방식: 읽기만 → 진짜 DB 복사본에 쓰기 → 백업 후 진짜 파일(사용자가 게임에서 확인).
 
-프로그램 첫 판(2026-11-29, 바탕화면 `게임관리` 아이콘)이 생겼다. **진짜 파일 첫 쓰기는 프로그램으로 한다** — 프로그램과 어댑터를 한 번에 검증한다.
+프로그램 첫 판(2026-11-29, `게임관리` 바로가기)이 생겼다. **진짜 파일 첫 쓰기는 프로그램으로 한다** — 프로그램과 어댑터를 한 번에 검증한다.
 
 사용자와 정한 다음 순서(2026-11-29): 두 게임 실측 끝 → **GitHub 공개 → 첫 릴리스 v0.1.0 → 번역(0.2.0)**.
 

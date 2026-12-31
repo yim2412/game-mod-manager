@@ -17,6 +17,9 @@ dist/
 build/
 .env
 
+# build_app.py 가 만드는 바로가기(이 PC 의 절대 경로가 들어 있다)
+/게임관리.lnk
+
 # 수정본(남의 모드 사본)은 %APPDATA%\게임관리\dev 에 둔다. 공개 저장소라 여기 생기면 막는다
 dev/
 apps/gamemgr/app_icon.png
