@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, "tests")
-NAMES = ["test_theme", "test_notice", "test_updatecheck", "test_app_main", "test_app_model", "test_gameart", "test_details",
+NAMES = ["test_theme", "test_notice", "test_updatecheck", "test_app_main", "test_app_model", "test_order", "test_gameart", "test_details",
          "test_app_translation", "test_release", "test_app_smoke"]
 MIN_TESTS = 100   # PySide6 가 없어 건너뛰거나 못 불러오면 초록으로 읽지 않게
 

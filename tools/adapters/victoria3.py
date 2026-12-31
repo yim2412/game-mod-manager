@@ -69,6 +69,7 @@ def kind_of_folder(p: Path, title: str = "") -> str | None:
 
 class Victoria3Adapter(adapter.GameAdapter):
     KINDS = (*KINDS, OTHER)
+    REORDER = True
 
     def auto_kind(self, m: Mod) -> str | None:
         return kind_of_folder(m.path, m.title or "")
@@ -139,6 +140,19 @@ class Victoria3Adapter(adapter.GameAdapter):
         seq += [m for m in dict.fromkeys(enable) if m not in seq]  # 플레이셋에 없던 모드는 맨 뒤에
         return State([m for m in seq if m in on], dict(cur.extra))
 
+    def with_order(self, s: State, order: list[str]) -> State:
+        have = [m for m, _ in s.extra["order"]]
+        if sorted(order) != sorted(have):
+            raise Vic3Error("순서에 빠지거나 겹치거나 플레이셋에 없는 모드가 있습니다")
+        on = set(s.active)
+        active = [m for m in order if m in on] + [m for m in s.active if m not in set(have)]   # 새로 넣는 모드는 맨 뒤
+        return State(active, {**s.extra, "want_order": list(order)})
+
+    def written(self, new: State, got: State) -> bool:
+        # 꺼진 모드만 옮기면 켜진 순서는 그대로라, 그것만 보면 안 써진 것을 모른다
+        want = new.extra.get("want_order", [])
+        return super().written(new, got) and want == [m for m, _ in got.extra["order"]][:len(want)]
+
     def _write_state(self, new: State) -> None:
         want = list(dict.fromkeys(new.active))
         with safeio.sqlite_tx(self.db()) as c:
@@ -149,6 +163,7 @@ class Victoria3Adapter(adapter.GameAdapter):
                 raise Vic3Error(f"런처 DB 에 없는 모드: {', '.join(unknown)}")
             seq = [m for m, _ in self._order(c, pid)]
             present = set(seq)
+            seq = list(new.extra.get("want_order", seq))   # 순서 창에서 정한 전체 순서(꺼진 모드 포함)
             seq += [m for m in want if m not in present]
             # 켜질 자리(켜지는 모드들이 지금 있는 위치)에 want 를 그 순서대로 채운다. 꺼진 모드는 자리를 지킨다
             wanted = set(want)

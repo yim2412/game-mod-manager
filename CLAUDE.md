@@ -54,6 +54,8 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `apps/gamemgr/detail_ui.py` | 목록 오른쪽 상세 칸. 남이 쓴 글이라 전부 escape. 읽기는 창이 작업 스레드에서(고르고 120ms 뒤, 한 번에 하나) |
 | `tests/test_details.py` | 가짜 모드 파일로 두 게임 상세·설명 저장·gm 명령·상세 칸(창과 이어지는 것은 `test_app_smoke`) |
 | `tools/core/presets.py` · `apps/gamemgr/preset_ui.py` | **프리셋** = 이름 + 공유 코드 + 저장 시각(`%APPDATA%\게임관리\presets\<게임>.json`, safeio). 적용은 코드 넣기 창을 프리셋 코드로 채워 연다(같은 안전장치). 깨진 파일은 덮어쓰기 전 `.json.broken` |
+| `apps/gamemgr/order_ui.py` | **순서 바꾸기 창**(어댑터 `REORDER=True` 인 게임만, 지금은 빅토리아 3). 순서만 고르고 쓰기는 본 창의 [적용]. 놓기는 Qt 에 맡기지 않고 놓은 줄 번호만 받아 `model.move_ids` 로 계산해 다시 그린다. "옮긴 모드"는 번호가 밀린 것이 아니라 실제로 옮긴 것만(`model.moved_ids`) |
+| `tests/test_order.py` | 옮기기 계산·전체 순서 쓰기(꺼진 모드 포함)·순서 창·본 창에서 적용까지. offscreen 은 진짜 끌기(QDrag)를 안 돌려 놓기 사건만 직접 넣어 잰다 |
 | `tests/test_presets.py` | 저장·덮어쓰기·삭제·이름 규칙·다른 게임 코드·깨진 파일 (창은 `test_app_smoke`) |
 | `apps/gamemgr/updatecheck.py` | **새 버전 확인**: GitHub 최신 릴리스 번호만 읽는다(하루 한 번, `update.json`). 실패는 UNKNOWN(최신이라 하지 않음). zip 배포라 자동 설치 없이 페이지만. 응답 속 주소가 우리 저장소가 아니면 열지 않는다. 시작 확인은 `main` 이 부른다(`--smoke` 는 안 부름 → 빌드가 인터넷에 안 나감) |
 | `tests/test_updatecheck.py` | 버전 비교·응답 해석·하루 한 번·실패 조용히·깨진 기록 (가짜 fetcher, 실제 GitHub 안 부름) |
@@ -225,6 +227,10 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 **빅토리아 3** (2026-11-29): 기준은 런처 DB `launcher-v2.sqlite` 의 활성 플레이셋(`playsets.isActive=1`, 지금 1개 `1231232`,
 동기화 대상 아님 `syncState=NOT_ELIGIBLE`) `playsets_mods(enabled, position)`. 게임이 실제로 읽는 건 `content_load.json`
 (한 줄·공백 없음·BOM 없음, `enabledMods` 외에 `disabledDLC`·`enabledUGC`). **런처는 켜질 때마다** DB 에서 JSON 을 다시 만든다(실측).
+- **순서 쓰기 둘(2027-01-01):** `State.active` 만 주면 꺼진 모드는 자리를 지키고(공유 코드), `with_order` 로 만든 상태(`extra["want_order"]`)는
+  꺼진 모드까지 그 순서로 쓴다. 꺼진 것만 옮기면 켜진 순서는 그대로라 재확인(`written`)이 전체 순서도 본다.
+  진짜 DB 복사본에서 두 개를 옮겼다 되돌리니 표 전체가 처음과 같았다. 진짜 파일에는 아직 안 썼다.
+- `content_load.json` 은 줄바꿈·들여쓰기가 있는 모양일 때도 있다(지금 파일이 그렇다, 3,586바이트). 우리는 한 줄로 쓴다. 비교는 내용으로 한다.
 - **로드 순서가 뜻이 있다.** 꺼진 모드를 켜면 원래 자리에서 켠다(공통 `with_changes` 는 맨 뒤에 붙여서 어댑터가 덮어쓴다).
 - 런처: Steam 으로 켜면 게임 폴더 `dowser.exe` 가 먼저 뜨고 몇 초 뒤 `Paradox Launcher.exe`(여러 개, Electron)가 뜬다 — **둘 다 실측으로 확인**.
   `taskkill`(WM_CLOSE)로 닫힌다(하나는 "강제로만" 이라 거부하지만 나머지가 닫히며 같이 끝났다).
@@ -284,7 +290,7 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 ## 다음 할 일 (살아 있는 계획은 여기 한 곳)
 
 **지금 남은 일 (2027-01-01 기준 — 다음 세션은 여기서)**
-지금 정해 둔 것은 없다. 아래 "수정본을 처음 만들 때" 와 "나중에" 표는 조건이 생기면 한다.
+순서 바꾸기(0.6.0 뒤에 만듦, 아직 공개 안 함): 실제 마우스로 끌어 놓기와, 진짜 파일에 써서 런처가 그 순서를 지키는지는 아직 안 봤다. 그 밖에는 없다. 아래 "수정본을 처음 만들 때" 와 "나중에" 표는 조건이 생기면 한다.
 
 사용자가 정한 순서: **문명 6 → 빅토리아 3** (2026-11-29). 방식: 읽기만 → 진짜 DB 복사본에 쓰기 → 백업 후 진짜 파일(사용자가 게임에서 확인).
 
@@ -323,7 +329,7 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 
 | 항목 | 도입 조건 |
 |---|---|
-| 프로그램: 빅토리아 3 순서 바꾸기(끌어 옮기기) | 첫 판을 써 본 뒤 사용자가 원할 때. 어댑터는 이미 순서를 받는다(`State.active` 순서) |
+| 프로그램: 림월드 순서 바꾸기 | 사용자가 원할 때. 모드에 적힌 앞뒤 규칙으로 자리를 자동으로 정하고 있어, 손으로 정한 순서와 부딪힐 때 어느 쪽을 따를지 먼저 정한다 |
 | 프로그램: 수정본 관리 화면 | 그 기능을 명령으로 실제로 쓰기 시작한 뒤 (프로필 화면은 프리셋, 업데이트 알림은 updatecheck 로 만들었다, 0.4.0) |
 | 설치 파일(Inno Setup) | zip 으로 받는 게 불편하다는 말이 나올 때. 피파 `.iss` 참고(BOM·AppId 고정) |
 | 모드 활성 상태 읽기 (ModsConfig.xml·mods.json·modsettings.lua 등) | 그 게임의 정리를 실제로 시작할 때, 게임별로 |

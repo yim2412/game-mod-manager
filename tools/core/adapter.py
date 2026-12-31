@@ -67,6 +67,7 @@ def _unique(ps: list[Path]) -> list[Path]:
 class GameAdapter:
     KINDS: tuple[str, ...] = (OTHER,)          # 이 게임의 모드 종류, 보여 줄 차례대로
     ALWAYS_ON: frozenset[str] = frozenset()    # 끌 수 없는 모드. 한꺼번에 끌 때 건너뛴다
+    REORDER = False                            # 사용자가 순서를 직접 바꿀 수 있는 게임(with_order 를 채운 것)
 
     def __init__(self, game: catalog.Game):
         self.game = game
@@ -127,6 +128,14 @@ class GameAdapter:
         active += [i for i in dict.fromkeys(enable) if i not in active and i not in off]
         return self.normalize(State(active, dict(cur.extra)))
 
+    def with_order(self, s: State, order: list[str]) -> State:
+        """s 에서 순서만 order(꺼진 모드까지 전부)로 바꾼 상태. REORDER 인 게임만 채운다."""
+        raise AdapterError(f"{self.slug} 는 순서 바꾸기를 지원하지 않습니다.")
+
+    def written(self, new: State, got: State) -> bool:
+        """쓴 뒤 다시 읽은 got 이 쓰려던 new 와 같은가. 켜진 모드 말고도 쓰는 게 있으면 어댑터가 더 본다."""
+        return got.active == new.active
+
     # --- 기본값은 catalog.json 에서 ---
     def config_files(self) -> list[Path]:
         return list(self.game.config_files)
@@ -169,7 +178,7 @@ class GameAdapter:
         except BaseException:
             self._rollback(b, targets)
             raise
-        if got.active != new.active:
+        if not self.written(new, got):
             self._rollback(b, targets)
             raise WriteMismatch(f"쓴 값과 다시 읽은 값이 달라 되돌렸습니다. 백업: {b}", b, restored=True)
         return b

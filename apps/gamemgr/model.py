@@ -40,6 +40,21 @@ def shown_name(s: str) -> str:
     return NAME_CODE.sub("", s).strip() or s
 
 
+def move_ids(order: list[str], picked: set[str], target: int) -> list[str]:
+    """고른 것을 (지금 순서대로) 모아 target 번째 줄 앞에 넣는다. target 은 옮기기 전 줄 번호, 맨 뒤는 len(order)."""
+    return ([i for i in order[:target] if i not in picked] + [i for i in order if i in picked]
+            + [i for i in order[target:] if i not in picked])
+
+
+def moved_ids(before: list[str], after: list[str]) -> set[str]:
+    """실제로 옮긴 모드. 하나를 맨 위로 올리면 나머지 번호가 다 밀리지만, 옮긴 것은 하나다(가장 긴 그대로인 줄을 뺀 나머지)."""
+    at = {m: i for i, m in enumerate(before)}
+    best: list[list[str]] = []                 # best[k] = after[k] 로 끝나는, 앞뒤가 그대로인 가장 긴 줄
+    for k, m in enumerate(after):
+        best.append(max((best[j] for j in range(k) if at[after[j]] < at[m]), key=len, default=[]) + [m])
+    return set(after) - set(max(best, key=len, default=[]))
+
+
 def scanned_names(path: Path | None = None) -> dict[str, str]:
     """스캔 결과(state/games.json)의 게임 이름. 없거나 망가져도 빈 것 — 이름이 없으면 slug 를 보여 줄 뿐이다."""
     p = path or (paths.STATE / "games.json")
@@ -95,6 +110,8 @@ class GameView:
         self.state = None
         self.want: dict[str, bool | None] = {}
         self.has_order = False
+        self.saved_order: list[str] = []                # 저장된 순서(꺼진 모드 포함, 순서 있는 게임만)
+        self.order: list[str] = []                      # 순서 창에서 고른 것
         self.kinds: dict[str, kinds.Kind] = {}
         self.infos: dict[str, details.Info] = {}        # 써 넣은 한국어 설명
         self.updated: dict[str, int] = {}               # 창작마당 업데이트 시각
@@ -109,6 +126,9 @@ class GameView:
         self.updated = details.workshop_updated(self.mods, self.game.appid)
         self._details = {}
         self.has_order = any(m.extra.get("position") is not None for m in self.mods)
+        self.saved_order = [m.id for m in sorted((m for m in self.mods if m.extra.get("position") is not None),
+                                                 key=lambda m: m.extra["position"])]
+        self.order = list(self.saved_order)
 
     def original(self, mod_id: str) -> bool | None:
         return next(m.extra.get("enabled") for m in self.mods if m.id == mod_id)
@@ -119,6 +139,23 @@ class GameView:
         orig = self.original(mod_id)
         # 미정(None)을 끄는 것은 바꿀 것이 없다 — 미정으로 되돌려 둔다
         self.want[mod_id] = None if (orig is None and not on) else on
+
+    # ---------- 순서 ----------
+    def set_order(self, order: list[str]) -> None:
+        if sorted(order) != sorted(self.saved_order):
+            raise ValueError("순서에 빠지거나 겹치는 모드가 있다")
+        self.order = list(order)
+
+    def moved(self) -> list[Mod]:
+        """순서를 옮긴 모드, 새 순서대로."""
+        ids = moved_ids(self.saved_order, self.order)
+        by = {m.id: m for m in self.mods}
+        return [by[i] for i in self.order if i in ids]
+
+    def in_order(self) -> list[Mod]:
+        """화면에 보일 차례: 고른 순서대로, 순서가 없는 모드는 그 뒤에 원래대로."""
+        at = {i: n for n, i in enumerate(self.order)}
+        return sorted(self.mods, key=lambda m: at.get(m.id, len(at)))
 
     # ---------- 상세 ----------
     def cached_detail(self, mod_id: str):
@@ -168,6 +205,7 @@ class GameView:
         return n
 
     def discard(self) -> None:
+        self.order = list(self.saved_order)
         self.want = {m.id: m.extra.get("enabled") for m in self.mods}
 
     def pending(self) -> tuple[list[Mod], list[Mod]]:
@@ -177,11 +215,12 @@ class GameView:
 
     def dirty(self) -> bool:
         on, off = self.pending()
-        return bool(on or off)
+        return bool(on or off or self.order != self.saved_order)
 
     def new_state(self):
         on, off = self.pending()
-        return self.ad.with_changes(self.state, [m.id for m in on], [m.id for m in off])
+        new = self.ad.with_changes(self.state, [m.id for m in on], [m.id for m in off])
+        return self.ad.with_order(new, self.order) if self.order != self.saved_order else new
 
     def warnings(self, p: share.Plan | None = None) -> list[tuple[Mod, str]]:
         """적용하면 새로 생길 주의(체크한 것, 또는 공유 코드 계획 p). 막지는 않고 적용 전에 보여 준다."""
@@ -195,6 +234,9 @@ class GameView:
             parts.append("켜기: " + ", ".join(m.title or m.id for m in on))
         if off:
             parts.append("끄기: " + ", ".join(m.title or m.id for m in off))
+        moved = self.moved()
+        if moved:
+            parts.append("순서: " + ", ".join(m.title or m.id for m in moved))
         return "프로그램 · " + " / ".join(parts)
 
     def apply(self) -> Path:

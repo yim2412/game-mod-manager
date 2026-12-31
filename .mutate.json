@@ -1,7 +1,7 @@
 {
   "test": "python -m unittest discover -s tests",
   "files": ["tools/*.py", "tools/core/*.py", "tools/adapters/*.py", "tools/translate/*.py", "apps/gamemgr/model.py", "apps/gamemgr/window.py", "apps/gamemgr/notice.py", "apps/gamemgr/translation.py", "apps/gamemgr/translate_ui.py",
-            "apps/gamemgr/share_ui.py", "apps/gamemgr/preset_ui.py", "apps/gamemgr/detail_ui.py", "apps/gamemgr/gameart.py", "apps/gamemgr/updatecheck.py",
+            "apps/gamemgr/share_ui.py", "apps/gamemgr/preset_ui.py", "apps/gamemgr/order_ui.py", "apps/gamemgr/detail_ui.py", "apps/gamemgr/gameart.py", "apps/gamemgr/updatecheck.py",
             "apps/gamemgr/main.py", "apps/gamemgr/theme.py", "apps/gamemgr/widgets.py", "apps/gamemgr/workers.py"],
   "preset": "if-py"
 }

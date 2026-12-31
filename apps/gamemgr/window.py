@@ -13,6 +13,7 @@ from model import adapter, backup  # 같은 core 모듈(경로는 model 이 잡�
 from core import paths, safeio, settings
 import detail_ui
 import notice
+import order_ui
 import preset_ui
 import share_ui
 import theme
@@ -89,6 +90,7 @@ class MainWindow(QMainWindow):
         help_menu.addAction("정보…", self.show_about)
         self._upd = None
         self._theme_slug = None
+        self._moved: set[str] = set()   # 순서를 옮긴 모드(목록을 그릴 때 다시 잰다)
         self._kind_slug = None      # 종류 목록이 지금 어느 게임 것인지
         self._update_url = RELEASES_URL
         self.update_btn = QPushButton("")
@@ -245,6 +247,11 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.kind_off_btn)
         bar.addWidget(QLabel("보기"))
         bar.addWidget(self.filter)
+        self.order_btn = QPushButton("순서 바꾸기…")
+        self.order_btn.setToolTip("모드를 읽는 순서를 바꿉니다. 적용을 눌러야 실제로 바뀝니다.")
+        self.order_btn.clicked.connect(self.change_order)
+        self.order_btn.hide()
+        bar.addWidget(self.order_btn)
         self.detail_btn = QPushButton("상세")
         self.detail_btn.setCheckable(True)
         self.detail_btn.setChecked(True)
@@ -326,6 +333,7 @@ class MainWindow(QMainWindow):
         self.run_label.setText(f"● 실행 중: {', '.join(on)}" if on else "● 꺼져 있음")
         self.run_label.setStyleSheet(f"color: {theme.BAD if on else theme.GOOD};")
         self.table.setColumnHidden(COL_ORDER, not self.view.has_order)
+        self.order_btn.setVisible(self.view.ad.REORDER)
         self._fill_kinds()
         self._fill_table()
         self._show_detail()
@@ -456,22 +464,23 @@ class MainWindow(QMainWindow):
         f = self.filter.currentText()
         want, orig = self.view.want[m.id], m.extra.get("enabled")
         return {"전체": True, "켜짐": want is True, "꺼짐": want is not True, "기록 없음": want is None,
-                "주의 있음": bool(m.extra.get("note")), "바꾼 것": want != orig}.get(f, True)
+                "주의 있음": bool(m.extra.get("note")), "바꾼 것": want != orig or m.id in self._moved}.get(f, True)
 
     def _fill_table(self):
         if self.view is None:
             return
         self._filling = True
         self.table.setRowCount(0)
-        rows = [m for m in self.view.mods if self._visible(m)]
+        self._moved = {m.id for m in self.view.moved()}
+        at = {i: n for n, i in enumerate(self.view.order, 1)}
+        rows = [m for m in self.view.in_order() if self._visible(m)]
         self.table.setRowCount(len(rows))
         for r, m in enumerate(rows):
             chk = _item("")
             chk.setFlags(chk.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             chk.setData(ROLE_ID, m.id)
             self.table.setItem(r, COL_ON, chk)
-            pos = m.extra.get("position")
-            self.table.setItem(r, COL_ORDER, _item("" if pos is None else pos + 1, True))
+            self.table.setItem(r, COL_ORDER, _item(at.get(m.id, ""), True))
             ko = self.names.get(m.id)
             name = _item(shown_name(ko or m.title or "(이름 없음)"))
             name.setToolTip(f"원래 이름: {shown_name(m.title)}" if ko else "")   # 한국어로 보일 때 원래 이름은 마우스를 올리면
@@ -498,15 +507,16 @@ class MainWindow(QMainWindow):
         self.table.item(r, 0).setCheckState(Qt.CheckState.Checked if want else Qt.CheckState.Unchecked)
         self.table.item(r, 0).setToolTip(UNDECIDED_TIP if want is None else "")
         note = m.extra.get("note") or ("설정 기록 없음 (게임에서 꺼짐)" if want is None else "")
-        changed = want != orig
-        self.table.item(r, COL_NOTE).setText((f"{STATE_TEXT[orig]} → {STATE_TEXT[want]}" if changed else "") +
-                                      ("  ⚠ " + note if note else ""))
+        moved = m.id in self._moved
+        what = ([f"{STATE_TEXT[orig]} → {STATE_TEXT[want]}"] if want != orig else []) + (["순서 바뀜"] if moved else [])
+        changed = bool(what)
+        self.table.item(r, COL_NOTE).setText(" · ".join(what) + ("  ⚠ " + note if note else ""))
         self.table.item(r, COL_NOTE).setToolTip(note)
         self.table.item(r, COL_NOTE).setForeground(QBrush(QColor(theme.WARN)) if note and not changed else QBrush())
         bold = QFont(self.table.font())
         bold.setBold(changed)
         # 켤 줄은 초록, 끌 줄은 빨강 — 바꾼 방향이 색으로 보이게
-        bg = QBrush() if not changed else ON_BG if want is True else OFF_BG if want is False else CHANGED_BG
+        bg = QBrush() if not changed else CHANGED_BG if want == orig else ON_BG if want is True else OFF_BG if want is False else CHANGED_BG
         for c in range(self.table.columnCount()):
             it = self.table.item(r, c)
             it.setBackground(bg)
@@ -527,7 +537,9 @@ class MainWindow(QMainWindow):
         dirty = self.view is not None and self.view.dirty()
         if dirty:
             on, off = self.view.pending()
-            self.pending_label.setText(f"바꿀 것: 켜기 {len(on)} · 끄기 {len(off)}  (적용을 눌러야 실제로 바뀝니다)")
+            moved = len(self.view.moved())
+            self.pending_label.setText(f"바꿀 것: 켜기 {len(on)} · 끄기 {len(off)}" + (f" · 순서 {moved}" if moved else "")
+                                       + "  (적용을 눌러야 실제로 바뀝니다)")
         else:
             self.pending_label.setText("바꾼 것 없음")
         busy = self.runner.busy()
@@ -540,6 +552,7 @@ class MainWindow(QMainWindow):
                          "먼저 종류를 고르세요.")
         self.reload_btn.setEnabled(not busy and self.entry is not None)
         self.names_btn.setEnabled(not busy and self.view is not None)
+        self.order_btn.setEnabled(not busy and self.view is not None)
         self.copy_code_btn.setEnabled(not busy and self.view is not None)
         self.preset_btn.setEnabled(not busy and self.view is not None)
         # 체크만 하고 적용 안 한 것이 있으면 코드 넣기를 막는다(적용 뒤 다시 불러오며 그 체크가 말없이 사라진다)
@@ -582,6 +595,14 @@ class MainWindow(QMainWindow):
         if d.applied:
             self.reload()
 
+    def change_order(self):
+        if self.view is None or self.runner.busy():
+            return
+        d = order_ui.OrderDialog(self.view, self.names, self)
+        if d.exec() == order_ui.OrderDialog.DialogCode.Accepted:
+            self.view.set_order(d.order)
+            self._fill_table()
+
     def put_share_code(self):
         if self.view is None or self.view.dirty():
             return
@@ -598,11 +619,13 @@ class MainWindow(QMainWindow):
         if not (self.view and self.view.dirty()):
             return
         on, off = self.view.pending()
+        moved = self.view.moved()
         lines = [f"켜기  {m.title or m.id}" for m in on] + [f"끄기  {m.title or m.id}" for m in off]
+        lines += [f"순서  {m.title or m.id}: {m.extra['position'] + 1} → {self.view.order.index(m.id) + 1}" for m in moved]
         warns = [f"⚠ {m.title or m.id}: {note}" for m, note in self.view.warnings()]
         box = QMessageBox(self)
         box.setWindowTitle("적용할까요?")
-        box.setText(f"{self.entry.title}: 켜기 {len(on)}개, 끄기 {len(off)}개를 바꿉니다.\n"
+        box.setText(f"{self.entry.title}: 켜기 {len(on)}개, 끄기 {len(off)}개" + (f", 순서 {len(moved)}개" if moved else "") + "를 바꿉니다.\n"
                     "바꾸기 전에 설정과 세이브를 백업합니다. 게임(과 런처)은 꺼져 있어야 합니다."
                     + ("\n\n" + "\n".join(warns[:WARN_SHOWN]) if warns else "")
                     + (f"\n주의가 {len(warns) - WARN_SHOWN}개 더 있습니다. 자세히 보기에서 확인하세요."
