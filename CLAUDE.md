@@ -105,6 +105,8 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `apps/gamemgr/workers.py` | 한 번에 하나만 도는 작업 스레드. 쓰는 중엔 창을 닫지 않고 끝날 때까지 기다린다 |
 | `apps/gamemgr/main.py` | 시작점·크래시 기록(`%APPDATA%\게임관리\crash.log`)·`--smoke <파일>`(빌드한 exe 확인용, 읽기만) |
 | `게임관리.spec` · `tools/build_app.py` | exe 빌드(onedir, `dist/게임관리/`) → exe 스모크 → 저장소 폴더의 `게임관리.lnk` 갱신(사용자가 바탕화면에서 옮겨 둔 것, git 제외 — 바탕화면에 새로 만들지 않는다). **`.venv` 파이썬으로만** |
+| `tests/test_app_main.py` | 시작점 `main.py`: `--smoke`·구독 worker 로 갈라지는 자리(배포판만 쓰는 길), exe 확인의 종료 코드, 크래시 기록 |
+| `tests/gui_subset.py` | 창 코드를 쓰는 테스트만 빠른 것부터(약 10초). 창 코드 변이 측정용 |
 | `tests/test_app_model.py` · `test_app_smoke.py` | 논리 검증 · 창을 offscreen 으로 띄워 체크→적용→되돌리기(마우스 자동화 없음, 확인 창은 대답을 미리 정함) |
 
 ## 실행 / 스모크
@@ -131,8 +133,9 @@ python tools/gm.py tr-import victoria3 <ID> <번역.json>   # {키: 번역} → 
 node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로그램 창 테스트가 붙은 뒤 전체 약 30분(2026-11-29 14:12~14:42).
                                      # 고친 파일만 재려면 --files "apps/gamemgr/window.py,apps/gamemgr/model.py" (38개 약 9분, 35개 잡힘)
                                      # 공개 준비 파일(release.py·notice.py·paths.py·catalog.py) 24개 중 23개, 약 3분. 남은 release.py:39 는 동치
-                                     # 창 쪽 못 잡는 3개(window.py 가운데 정렬·실패 줄 색·view 없을 때 되돌리기)는 모양뿐·동치라 둔다
-                                     # 창 쪽 "시간 초과" 는 불러오기를 막는 변이에서 테스트가 10초씩 기다린 것 — 코드 무한 루프가 아니다
+                                     # 창 코드 14개 파일 전수(2027-01-01): 대상 163, 못 잡음 5 → 테스트를 채워 2(시간 초과 0, 사본 8조각으로 5분).
+                                     # 남은 2개(main.py:15·model.py:16 의 sys.path 중복 방지)는 동치라 둔다
+                                     # 창 코드만 잴 때: --test 를 tests/gui_subset.py 로, pool.js 로 사본 폴더에서 --shard k/8. .venv 는 원본 것을 절대 경로로
                                      # 몇 분을 넘기면 무한 루프 변이다 — 끝난 뒤 남은 python 이 없는지 본다(아래)
                                      # 못 잡는 3개(gm.py 의 출력 분기 둘, scan_games.py:248)는 출력 전용이라 일부러 둔다
                                      # 남은 시간 표시는 믿지 않는다 — 변이마다 테스트 길이가 크게 달라 평균이 틀린다
@@ -281,7 +284,7 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 ## 다음 할 일 (살아 있는 계획은 여기 한 곳)
 
 **지금 남은 일 (2027-01-01 기준 — 다음 세션은 여기서)**
-1. (작게) 창 코드 전체 변이 측정은 시간 초과 변이가 섞여 30분+ 걸린다 — 돌릴 때는 백그라운드로, 또는 바뀐 줄만 손으로 뒤집기.
+지금 정해 둔 것은 없다. 아래 "수정본을 처음 만들 때" 와 "나중에" 표는 조건이 생기면 한다.
 
 사용자가 정한 순서: **문명 6 → 빅토리아 3** (2026-11-29). 방식: 읽기만 → 진짜 DB 복사본에 쓰기 → 백업 후 진짜 파일(사용자가 게임에서 확인).
 

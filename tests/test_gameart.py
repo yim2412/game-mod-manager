@@ -10,11 +10,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "apps" / "gamemgr"))
 
 try:
-    from PySide6.QtGui import QColor, QGuiApplication, QImage
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QApplication
 except ImportError:
-    QGuiApplication = None
+    QApplication = None
 
-if QGuiApplication is not None:
+if QApplication is not None:
     import gameart  # noqa: E402
     import theme  # noqa: E402
 from test_core import Tmp  # noqa: E402
@@ -34,11 +35,11 @@ def img(w, h, fill, half=None, alpha=False):
     return im
 
 
-@unittest.skipIf(QGuiApplication is None, "PySide6 없음")
+@unittest.skipIf(QApplication is None, "PySide6 없음")
 class ArtTest(Tmp):
     @classmethod
     def setUpClass(cls):
-        cls.app = QGuiApplication.instance() or QGuiApplication([])
+        cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
         super().setUp()
