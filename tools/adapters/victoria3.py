@@ -73,6 +73,10 @@ class Victoria3Adapter(adapter.GameAdapter):
     def auto_kind(self, m: Mod) -> str | None:
         return kind_of_folder(m.path, m.title or "")
 
+    def details(self, m: Mod):
+        from . import victoria3_detail
+        return victoria3_detail.detail(self.game, m)
+
     def db(self) -> Path:
         return self.game.config_files[0]
 

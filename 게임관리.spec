@@ -17,7 +17,7 @@ a = Analysis(
     # catalog.json — 배포판은 이 사본을 읽는다(paths._repo_root). 개발 중에는 GAMEMGR_REPO 로 저장소 것을
     datas=[('catalog.json', '.'), ('CHANGELOG.md', '.'), ('apps/gamemgr/assets', 'assets')] + LICENSE_DATAS,
     # 어댑터는 등록표(adapters/__init__)가 import 한다. 새 어댑터를 넣으면 여기에도 한 줄
-    hiddenimports=['adapters', 'adapters.civ6', 'adapters.victoria3', 'model', 'window', 'workers', 'widgets',
+    hiddenimports=['adapters', 'adapters.civ6', 'adapters.victoria3', 'adapters.civ6_detail', 'adapters.victoria3_detail', 'model', 'window', 'workers', 'widgets',
                    'notice', 'version',
                    # 번역 — translate.gemini 는 config.make_provider 가 함수 안에서 import 해서 정적 분석이 못 찾을 수 있다
                    'translation', 'translate_ui', 'translate', 'translate.gemini', 'translate.config', 'translate.http'],

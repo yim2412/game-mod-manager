@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import sys
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import adapters  # noqa: E402
-from core import adapter, backup, catalog, fork, journal, kinds, lock, paths, presets, running, safeio, share, steamugc  # noqa: E402
+from core import adapter, backup, catalog, details, fork, journal, kinds, lock, paths, presets, running, safeio, share, steamugc  # noqa: E402
 from core.adapter import Mod  # noqa: E402
 
 
@@ -29,6 +30,14 @@ class GameEntry:
 
 
 TITLES = {"civ6": "문명 6", "victoria3": "빅토리아 3", "rimworld": "림월드"}
+
+
+NAME_CODE = re.compile(r"\[(?:END)?(?:COLOR|ICON)[^\]]*\]", re.I)
+
+
+def shown_name(s: str) -> str:
+    """이름에 섞인 문명 6 의 색·그림 기호를 뺀다(화면에 보일 때만. 저장·공유 코드는 원래 이름 그대로)."""
+    return NAME_CODE.sub("", s).strip() or s
 
 
 def scanned_names(path: Path | None = None) -> dict[str, str]:
@@ -87,12 +96,18 @@ class GameView:
         self.want: dict[str, bool | None] = {}
         self.has_order = False
         self.kinds: dict[str, kinds.Kind] = {}
+        self.infos: dict[str, details.Info] = {}        # 써 넣은 한국어 설명
+        self.updated: dict[str, int] = {}               # 창작마당 업데이트 시각
+        self._details: dict[str, details.Detail] = {}   # 읽은 상세(불러올 때마다 비운다)
 
     def load(self) -> None:
         self.mods = self.ad.list_mods()
         self.state = self.ad.read_state()
         self.want = {m.id: m.extra.get("enabled") for m in self.mods}
         self.kinds = kinds.resolve(self.ad, self.mods)
+        self.infos = details.load(self.game.slug)
+        self.updated = details.workshop_updated(self.mods, self.game.appid)
+        self._details = {}
         self.has_order = any(m.extra.get("position") is not None for m in self.mods)
 
     def original(self, mod_id: str) -> bool | None:
@@ -104,6 +119,32 @@ class GameView:
         orig = self.original(mod_id)
         # 미정(None)을 끄는 것은 바꿀 것이 없다 — 미정으로 되돌려 둔다
         self.want[mod_id] = None if (orig is None and not on) else on
+
+    # ---------- 상세 ----------
+    def cached_detail(self, mod_id: str):
+        return self._details.get(mod_id)
+
+    def detail(self, m: Mod):
+        """모드 파일을 읽는다(처음엔 1초 넘게 걸리기도 한다 — 작업 스레드에서). 한 번 읽은 것은 다시 안 읽는다."""
+        if m.id not in self._details:
+            self._details[m.id] = self.ad.details(m)
+        return self._details[m.id]
+
+    def info_stale(self, mod_id: str) -> bool:
+        i = self.infos.get(mod_id)
+        return i is not None and details.is_stale(i, self.updated.get(mod_id))
+
+    def need_names(self, d, names: dict[str, str]) -> list[str]:
+        """필요한 모드의 이름. 이 PC 에 있으면 목록에 보이는 이름과 켜짐 여부까지."""
+        by = {m.id.lower(): m for m in self.mods}
+        out = []
+        for i, title in d.needs:
+            m = by.get(i.lower())
+            if m is None:
+                out.append(f"{title} (이 PC의 목록에서 찾지 못함)")
+            else:
+                out.append(f"{names.get(m.id) or m.title or title}" + ("" if self.want.get(m.id) else " (꺼져 있음)"))
+        return out
 
     # ---------- 종류 ----------
     def kind_counts(self) -> list[tuple[str, int]]:

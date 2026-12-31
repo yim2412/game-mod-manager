@@ -110,6 +110,114 @@ class WindowSmoke(Civ6Base):
         self.assertEqual(self.w.btable.rowCount(), 1)    # 백업 탭이 새로 고쳐졌다
         self.assertGreater(self.w.ltable.rowCount(), 0)
 
+    def test_detail_pane_follows_selection(self):
+        from core import details
+        read = []
+
+        def fake(m):
+            read.append(m.id)
+            if m.id == "eeee-new":
+                raise OSError("없음")
+            return details.Detail(notes=[f"내용 {m.id}"])
+
+        body = self.w.detail.body.toPlainText
+        self.w.view.ad.details = fake
+        self.w.view.infos = {"cccc-ws1": details.Info("하나를 더합니다", ("효과",), 5)}
+        self.w.view.updated = {"cccc-ws1": 9}
+        self.w.table.selectRow(self.row_of("dddd-ws2"))
+        self.w.table.selectRow(self.row_of("cccc-ws1"))          # 지나간 모드는 읽지 않는다
+        self.assertIn("하나를 더합니다", body())                   # 써 넣은 설명은 기다리지 않고 바로
+        self.wait(lambda: "내용 cccc-ws1" in body())
+        self.assertEqual(read, ["cccc-ws1"])
+        self.assertIn("업데이트됐습니다", body())
+        self.w.search.setText("하나")                             # 표를 다시 그려도 보던 모드 그대로
+        self.w.search.setText("")
+        self.assertIn("내용 cccc-ws1", body())
+        self.w.table.selectRow(self.row_of("eeee-new"))
+        self.wait(lambda: "읽지 못했습니다" in body())             # 하나를 못 읽어도 창은 산다
+        self.w.detail_btn.setChecked(False)
+        self.assertFalse(self.w.detail.isVisible())
+        self.w.table.selectRow(self.row_of("dddd-ws2"))
+        self.pause()
+        self.assertNotIn("dddd-ws2", read)                       # 접어 두면 읽지 않는다
+        self.w.detail_btn.setChecked(True)
+        self.wait(lambda: "내용 dddd-ws2" in body())
+        self.w.table.selectRow(self.row_of("cccc-ws1"))
+        self.assertIn("내용 cccc-ws1", body())                    # 한 번 읽은 것은 기다리지 않는다
+        self.pause()
+        self.assertEqual(self.w.view.detail(self.w.detail.mod).notes, ["내용 cccc-ws1"])
+        self.assertEqual(read.count("cccc-ws1"), 1)
+
+    def pause(self):
+        """상세를 읽기 시작하는 시간을 넘긴다."""
+        end = time.monotonic() + window.DETAIL_WAIT_MS / 1000 * 2
+        while time.monotonic() < end:
+            self.app.processEvents()
+            time.sleep(0.01)
+
+    def test_detail_after_apply_and_game_change(self):
+        self.w.table.selectRow(self.row_of("cccc-ws1"))
+        self.assertIn("켜짐", self.w.detail.meta.text())
+        self.click("cccc-ws1", False)
+        self.w._apply()
+        self.wait(lambda: not self.w.runner.busy())
+        self.assertIn("꺼짐", self.w.detail.meta.text())          # 보던 모드 그대로, 새 상태로
+        v = self.w.view
+        other = SimpleNamespace(game=SimpleNamespace(slug="다른 게임"))
+        self.w.view = other                                      # 다른 게임을 보다가 온 것처럼
+        self.w._loaded((v, [], {}))
+        self.assertIsNone(self.w.detail.mod)
+
+    def test_need_names(self):
+        from core import details
+        v = self.w.view
+        d = details.Detail(needs=[("CCCC-WS1", "제작자 표기"), ("dddd-ws2", "둘"), ("없는-id", "못 찾는 것")])
+        v.want["cccc-ws1"], v.want["dddd-ws2"] = True, False
+        self.assertEqual(v.need_names(d, {"cccc-ws1": "한글"}),
+                         ["한글", "Two (꺼져 있음)", "못 찾는 것 (이 PC의 목록에서 찾지 못함)"])
+
+    def test_detail_changed_while_reading(self):
+        import threading
+        from core import details
+        go = threading.Event()
+
+        def slow(m):
+            if m.id == "cccc-ws1":
+                go.wait(10)
+            return details.Detail(notes=[f"내용 {m.id}"])
+
+        self.w.view.ad.details = slow
+        body = self.w.detail.body.toPlainText
+        self.w.table.selectRow(self.row_of("cccc-ws1"))
+        self.wait(lambda: self.w._detail_call is not None)
+        self.w.table.selectRow(self.row_of("dddd-ws2"))
+        self.pause()                                             # 앞 모드를 읽는 중이라 이 모드는 아직 못 읽는다
+        self.assertIn("읽는 중", body())
+        go.set()
+        self.wait(lambda: "내용 dddd-ws2" in body())              # 늦게 끝난 앞 모드의 내용이 섞이지 않는다
+        self.assertNotIn("내용 cccc-ws1", body())
+
+    def test_detail_pane_open_state_remembered(self):
+        self.w.detail_btn.setChecked(False)
+        self.w._save_geometry()
+        w2 = window.MainWindow()
+        try:
+            self.assertFalse(w2.detail_btn.isChecked())
+            self.w.detail_btn.setChecked(True)
+            self.w._save_geometry()
+            w2._restore_detail_pane()
+            self.assertTrue(w2.detail_btn.isChecked())
+            self.w._geometry_file().write_text('{"detail": {"sizes": "x", "open": false}}', encoding="utf-8")
+            w2._restore_detail_pane()                            # 깨진 기록은 무시한다
+            self.assertTrue(w2.detail_btn.isChecked())
+        finally:
+            w2.runner.wait()
+            w2.close()
+
+    def test_names_shown_without_color_codes(self):
+        self.assertEqual(model.shown_name("[COLOR:Gold]자원[ENDCOLOR] 2 [1.15]"), "자원 2 [1.15]")
+        self.assertEqual(model.shown_name("[ICON_X]"), "[ICON_X]")
+
     def test_new_warnings_shown_before_apply(self):
         from share_ui import ShareDialog
         m = next(m for m in self.w.view.mods if m.extra.get("enabled") is not True)

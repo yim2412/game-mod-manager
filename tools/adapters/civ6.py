@@ -119,6 +119,10 @@ class Civ6Adapter(adapter.GameAdapter):
             return next((k for rx, k in OFFICIAL_KINDS if rx.search(p)), CIV)
         return kind_of_modinfo(m.path)
 
+    def details(self, m: Mod):
+        from . import civ6_detail
+        return civ6_detail.detail(self, m)
+
     def db(self) -> Path:
         return self.game.config_files[0]
 

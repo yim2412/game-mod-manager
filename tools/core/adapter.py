@@ -97,6 +97,11 @@ class GameAdapter:
         """모드 파일을 읽어 정한 대표 종류(KINDS 중 하나). 모르면 None. 읽기만 한다."""
         return None
 
+    def details(self, m: Mod):
+        """모드 파일을 읽어 만든 상세(core.details.Detail). 읽기만 한다. 안 만든 게임은 빈 것."""
+        from .details import Detail
+        return Detail()
+
     def notes(self, mods: list[Mod], s: State) -> dict[str, list[str]]:
         """상태가 s 일 때 모드마다 띄울 주의. 저장하기 전의 상태로도 부른다."""
         return {}

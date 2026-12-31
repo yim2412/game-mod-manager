@@ -490,6 +490,72 @@ def cmd_names_import(a):
     return 0 if not failed else 1
 
 
+def _infos(g, mods):
+    from core import details
+    return details.load(g.slug), details.workshop_updated(mods, g.appid)
+
+
+def cmd_info(a):
+    """모드 하나의 상세. 화면의 상세 칸과 같은 자료."""
+    from core import details
+    g = _game(a.slug)
+    ad = adapters.get(g)
+    mods = ad.list_mods()
+    infos, updated = _infos(g, mods)
+    for m in _pick(ad, mods, a.id):
+        d, i = ad.details(m), infos.get(m.id)
+        print(f"{_label(m)}\n  만든이 {d.author or '-'} · 판 {d.version or '-'} · 게임 판 {d.game_version or '-'}")
+        if i:
+            print(f"  설명: {i.text}" + ("  [옛 판 기준]" if details.is_stale(i, updated.get(m.id)) else ""))
+            for e in i.effects:
+                print(f"    - {e}")
+        for x in d.groups:
+            for word, xs in (("추가", x.added), ("바꿈", x.changed)):
+                if xs:
+                    print(f"  {x.label} {word} {len(xs)}: {', '.join(xs if a.all else xs[:12])}")
+        for n in d.notes:
+            print(f"  · {n}")
+        for _id, t in d.needs:
+            print(f"  필요: {t}")
+        if d.original:
+            print(f"  원문: {d.original}")
+    return 0
+
+
+def cmd_info_todo(a):
+    """설명이 없거나 옛 판 기준인 창작마당 모드."""
+    from core import details
+    g = _game(a.slug)
+    mods = [m for m in adapters.get(g).list_mods() if m.source != "official"]
+    infos, updated = _infos(g, mods)
+    none = [m for m in mods if m.id not in infos]
+    old = [m for m in mods if m.id in infos and details.is_stale(infos[m.id], updated.get(m.id))]
+    for word, ms in (("없음", none), ("옛 판", old)):
+        for m in ms:
+            print(f"  [{word}] {_label(m)}")
+    print(f"[OK] 설명 {len(mods) - len(none)}/{len(mods)} · 없음 {len(none)} · 옛 판 기준 {len(old)}")
+    return 0
+
+
+def cmd_info_import(a):
+    """{모드 id 또는 창작마당 번호: {"text": 설명, "effects": [적용되는 것]}}"""
+    import json
+    from core import details
+    g = _game(a.slug)
+    ad = adapters.get(g)
+    mods = ad.list_mods()
+    data = json.loads(Path(a.file).read_text(encoding="utf-8-sig"))
+    new = {}
+    for token, v in data.items():
+        found = ad.find(token, mods)
+        if len(found) != 1:
+            raise SystemExit(f"[FAIL] {token}: 맞는 모드가 {len(found)}개다(하나여야 한다. 여럿이면 모드 id 로)")
+        new[found[0].id] = v
+    n = details.save(g.slug, new, details.workshop_updated(mods, g.appid))
+    print(f"[OK] 설명 {n}개 넣음 → {details.path(g.slug)}")
+    return 0
+
+
 def cmd_log(a):
     es = journal.recent(a.slug, a.n)
     if not es:
@@ -540,6 +606,9 @@ def main(argv=None) -> int:
     s.add_argument("--yes", action="store_true"); s.set_defaults(f=cmd_subscribe)
     s = sub.add_parser("names-export"); s.add_argument("slug"); s.add_argument("--out"); s.set_defaults(f=cmd_names_export)
     s = sub.add_parser("names-import"); s.add_argument("slug"); s.add_argument("answers"); s.set_defaults(f=cmd_names_import)
+    s = sub.add_parser("info"); s.add_argument("slug"); s.add_argument("id"); s.add_argument("--all", action="store_true", help="이름을 줄이지 않고 전부"); s.set_defaults(f=cmd_info)
+    s = sub.add_parser("info-todo"); s.add_argument("slug"); s.set_defaults(f=cmd_info_todo)
+    s = sub.add_parser("info-import"); s.add_argument("slug"); s.add_argument("file"); s.set_defaults(f=cmd_info_import)
     a = p.parse_args(argv)
     try:
         return a.f(a)

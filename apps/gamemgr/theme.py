@@ -28,11 +28,14 @@ CHECK_DARK_SVG = asset("check_dark.svg").as_posix()   # 밝은 강조색(금색�
 FONT_FAMILY = "Malgun Gothic"
 PT_BASE = 10            # 본문
 PT_TITLE = 16           # 게임 제목
+PT_DETAIL = 13          # 상세 칸의 모드 이름
 PT_SIDE = 11            # 왼쪽 게임 목록
 
 RADIUS = 8              # 버튼·입력 칸·표 테두리
 RADIUS_SMALL = 4
 ROW_H = 32              # 모드 목록 줄 높이
+DETAIL_W = 420          # 상세 칸 처음 너비
+DETAIL_MIN_W = 280
 CELL_PAD = 8            # 표 칸 좌우 여백(QSS ::item 여백은 줄 강조색을 덮어서 칸 너비로 준다)
 SIDE_ROW_PAD = 8        # 게임 목록 한 줄의 위아래 여백
 
@@ -158,6 +161,10 @@ QListWidget#side::item {{ padding: {SIDE_ROW_PAD}px 12px; border-radius: {RADIUS
 QListWidget#side::item:selected {{ background: {soft}; color: {TEXT}; border-left: 4px solid {accent}; }}
 QListWidget#side::item:hover:!selected {{ background: {RAISED}; }}
 QListWidget#side::item:disabled {{ color: {TEXT_OFF}; }}
+
+QFrame#detail {{ background: {panel}; border: 1px solid {border}; border-radius: {RADIUS}px; }}
+QFrame#detail QTextBrowser {{ background: transparent; border: none; }}
+QPushButton:checked {{ background: {soft}; border: 1px solid {accent}; }}
 
 QTabWidget::pane {{ border: none; }}
 QTabBar::tab {{ background: transparent; color: {TEXT_DIM}; padding: 8px 16px; border: none;

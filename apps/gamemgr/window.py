@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton, QSplitter, QTableWidget,
                                QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
-from model import GameView, backups_of, game_entries, human_error, recent_log
+from model import GameView, backups_of, game_entries, human_error, recent_log, shown_name
 from model import adapter, backup  # 같은 core 모듈(경로는 model 이 잡는다)
 from core import paths, safeio, settings
+import detail_ui
 import notice
 import preset_ui
 import share_ui
@@ -31,6 +32,7 @@ OFF_BG = QBrush(QColor(theme.OFF_BG))
 # 모드 표의 칸 차례
 COL_ON, COL_ORDER, COL_NAME, COL_KIND, COL_SOURCE, COL_WID, COL_NOTE = range(7)
 ALL_KINDS = "전체"
+DETAIL_WAIT_MS = 120   # 줄을 고르고 이만큼 머물면 모드 파일을 읽는다
 WARN_SHOWN = 5   # 적용 확인 창에 바로 보여 줄 주의 수. 나머지는 자세히 보기에
 FILTERS = ["전체", "켜짐", "꺼짐", "기록 없음", "주의 있음", "바꾼 것"]
 STATE_TEXT = {True: "켜짐", False: "꺼짐", None: "꺼짐(기록 없음)"}
@@ -96,6 +98,12 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.update_btn)
         self.setMinimumSize(*settings.WINDOW_MIN)   # 줄여도 이보다 작아지지 않는다(저장된 크기가 더 작아도)
         self.resize(*_fit_screen(settings.WINDOW_DEFAULT))
+        self._detail_call = None    # 상세를 읽는 스레드(한 번에 하나)
+        self._detail_view = None    # 그 스레드가 읽는 (view, 모드 id)
+        self._detail_timer = QTimer(self)       # 방향키로 빠르게 훑을 때 지나가는 모드까지 읽지 않게
+        self._detail_timer.setSingleShot(True)
+        self._detail_timer.setInterval(DETAIL_WAIT_MS)
+        self._detail_timer.timeout.connect(self._read_detail)
         self._restore_geometry()          # 지난번에 끈 크기·위치가 있으면 그것으로
         self.runner = Runner(self)
         self.runner.busy_changed.connect(self._on_busy)
@@ -123,6 +131,7 @@ class MainWindow(QMainWindow):
         self.games.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.games.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.setCentralWidget(split)
+        self._restore_detail_pane()
         self._fill_games()
 
     # ---------- 게임 목록 ----------
@@ -236,6 +245,12 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.kind_off_btn)
         bar.addWidget(QLabel("보기"))
         bar.addWidget(self.filter)
+        self.detail_btn = QPushButton("상세")
+        self.detail_btn.setCheckable(True)
+        self.detail_btn.setChecked(True)
+        self.detail_btn.setToolTip("고른 모드가 어떤 모드인지 오른쪽에 보여 줍니다. 누르면 접고 펼칩니다.")
+        self.detail_btn.toggled.connect(self._toggle_detail)
+        bar.addWidget(self.detail_btn)
         v.addLayout(bar)
 
         self.table = QTableWidget(0, 7)
@@ -249,11 +264,20 @@ class MainWindow(QMainWindow):
         for col in (COL_ON, COL_ORDER, COL_KIND, COL_SOURCE, COL_WID):
             h.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)   # 내용 너비 + 여백(_fit_columns). QSS ::item 여백은 줄 강조색을 덮는다
         h.setSectionResizeMode(COL_NOTE, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(COL_NOTE, 280)
+        self.table.setColumnWidth(COL_NOTE, 180)
         self.table.itemChanged.connect(self._on_check)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._show_kind_menu)
-        v.addWidget(self.table, 1)
+        self.table.itemSelectionChanged.connect(self._show_detail)
+        self.detail = detail_ui.DetailPane()
+        self.detail.setMinimumWidth(theme.DETAIL_MIN_W)
+        self.mod_split = QSplitter()
+        self.mod_split.addWidget(self.table)
+        self.mod_split.addWidget(self.detail)
+        self.mod_split.setStretchFactor(0, 1)
+        self.mod_split.setChildrenCollapsible(False)
+        self.mod_split.setSizes([settings.WINDOW_DEFAULT[0] - theme.DETAIL_W, theme.DETAIL_W])
+        v.addWidget(self.mod_split, 1)
 
         bottom = QHBoxLayout()
         self.pending_label = QLabel("")
@@ -295,16 +319,78 @@ class MainWindow(QMainWindow):
         self.runner.submit(load, done=self._loaded, failed=self._failed)
 
     def _loaded(self, result):
+        other = self.view is None or self.view.game.slug != result[0].game.slug
         self.view, on, self.names = result
+        if other:
+            self.detail.clear()
         self.run_label.setText(f"● 실행 중: {', '.join(on)}" if on else "● 꺼져 있음")
         self.run_label.setStyleSheet(f"color: {theme.BAD if on else theme.GOOD};")
         self.table.setColumnHidden(COL_ORDER, not self.view.has_order)
         self._fill_kinds()
         self._fill_table()
+        self._show_detail()
         self._refresh_side_tabs()
         n = len(self.view.mods)
         on_n = sum(1 for m in self.view.mods if m.extra.get("enabled"))
         self.statusBar().showMessage(f"모드 {n}개 · 켜짐 {on_n}" + (" · 게임이 켜져 있어 적용할 수 없습니다" if on else ""))
+
+    # ---------- 상세 ----------
+    def _detail_mod(self):
+        """상세 칸에 보여 줄 모드: 고른 줄. 표를 다시 그려 고른 줄이 풀렸으면 보던 모드 그대로."""
+        if self.view is None:
+            return None
+        rows = sorted({i.row() for i in self.table.selectionModel().selectedRows()})
+        if rows:
+            cur = self.table.currentRow()
+            mod_id = self.table.item(cur if cur in rows else rows[0], COL_ON).data(ROLE_ID)
+        elif self.detail.mod is not None:
+            mod_id = self.detail.mod.id
+        else:
+            return None
+        return next((m for m in self.view.mods if m.id == mod_id), None)
+
+    def _show_detail(self):
+        if not self.detail_btn.isChecked():
+            return
+        m = self._detail_mod()
+        if m is None:
+            return
+        d = self.view.cached_detail(m.id)
+        self._paint_detail(m, d)
+        if d is None:
+            self._detail_timer.start()
+
+    def _paint_detail(self, m, d, error=""):
+        v = self.view
+        self.detail.show_mod(m, ko=self.names.get(m.id), kind=v.kinds[m.id].name, state=STATE_TEXT[m.extra.get("enabled")],
+                             info=v.infos.get(m.id), stale=v.info_stale(m.id), detail=d,
+                             needs=v.need_names(d, self.names) if d is not None else [], error=error)
+
+    def _read_detail(self):
+        """고른 모드 하나만 읽는다. 읽는 사이 다른 모드를 골랐으면 끝난 뒤 그것을 읽는다."""
+        if self._detail_call is not None:
+            return
+        view, m = self.view, self._detail_mod()
+        if m is None or view.cached_detail(m.id) is not None:
+            return
+        self._detail_view = (view, m.id)
+        self._detail_call = translate_ui.Call(lambda call: view.detail(m), self)
+        self._detail_call.done.connect(lambda d: self._detail_read(d, ""))
+        self._detail_call.failed.connect(lambda e, tb: self._detail_read(None, f"모드 파일을 읽지 못했습니다: {human_error(e)}"))
+        self._detail_call.start()
+
+    def _detail_read(self, d, error):
+        self._detail_call.wait()
+        self._detail_call = None
+        m = self._detail_mod()
+        if m is not None and self._detail_view == (self.view, m.id):
+            self._paint_detail(m, d, error)
+        elif self.detail_btn.isChecked():
+            self._show_detail()
+
+    def _toggle_detail(self, on: bool):
+        self.detail.setVisible(on)
+        self._show_detail()
 
     # ---------- 종류 ----------
     def _fill_kinds(self):
@@ -387,8 +473,8 @@ class MainWindow(QMainWindow):
             pos = m.extra.get("position")
             self.table.setItem(r, COL_ORDER, _item("" if pos is None else pos + 1, True))
             ko = self.names.get(m.id)
-            name = _item(ko or m.title or "(이름 없음)")
-            name.setToolTip(f"원래 이름: {m.title}" if ko else "")   # 한국어로 보일 때 원래 이름은 마우스를 올리면
+            name = _item(shown_name(ko or m.title or "(이름 없음)"))
+            name.setToolTip(f"원래 이름: {shown_name(m.title)}" if ko else "")   # 한국어로 보일 때 원래 이름은 마우스를 올리면
             self.table.setItem(r, COL_NAME, name)
             k = self.view.kinds[m.id]
             kind = _item(k.name)
@@ -702,6 +788,9 @@ class MainWindow(QMainWindow):
         self.runner.wait()
         if self._upd is not None:
             self._upd.wait()          # 새 버전 확인 스레드(시간 제한 5초)를 남겨 두고 닫으면 Qt 가 경고하며 죽는다
+        self._detail_timer.stop()
+        if self._detail_call is not None:
+            self._detail_call.wait()
         self._save_geometry()
         e.accept()
 
@@ -715,7 +804,8 @@ class MainWindow(QMainWindow):
         import json
         try:
             data = base64.b64encode(bytes(self.saveGeometry())).decode("ascii")
-            safeio.write_text_atomic(self._geometry_file(), json.dumps({"geometry": data}))
+            safeio.write_text_atomic(self._geometry_file(), json.dumps({
+                "geometry": data, "detail": {"open": self.detail_btn.isChecked(), "sizes": self.mod_split.sizes()}}))
         except OSError:
             pass
 
@@ -730,6 +820,18 @@ class MainWindow(QMainWindow):
             return bool(self.restoreGeometry(QByteArray(base64.b64decode(raw, validate=True))))
         except (OSError, ValueError, KeyError, TypeError, binascii.Error):
             return False
+
+    def _restore_detail_pane(self):
+        """상세 칸을 접어 뒀는지와 너비. 기록이 없거나 깨졌으면 펼친 채 기본 너비."""
+        import json
+        try:
+            d = json.loads(self._geometry_file().read_text(encoding="utf-8"))["detail"]
+            sizes = [int(x) for x in d["sizes"]]
+            if len(sizes) == 2 and all(x > 0 for x in sizes):      # 접은 채 끄면 0 이 적힌다
+                self.mod_split.setSizes(sizes)
+            self.detail_btn.setChecked(bool(d["open"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
 
     # ---------- 새 버전 확인 ----------
     def start_update_check(self, checker=None, *, force=False):

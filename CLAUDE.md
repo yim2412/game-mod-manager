@@ -50,6 +50,9 @@ Steam(대부분)·Epic 게임의 **창작마당 모드와 게임 자체 모드 �
 | `tests/test_theme.py` | 색 숫자가 테마 밖에 없는지(검사기 자체도 먼저 잰다) · QSS 글꼴 없음 · 그림 파일과 spec 의 `assets` |
 | `tools/core/kinds.py` | **모드 종류**(대표 하나): 직접 정한 것 `%APPDATA%\게임관리\kinds\<게임>.json` 이 자동(`어댑터.auto_kind`)보다 먼저. 종류 이름은 어댑터의 `KINDS`(보여 줄 차례). 어댑터 상태(`State`)·공유 코드·프리셋과 무관 |
 | `tests/test_kinds.py` | 게임별 자동 분류(가짜 모드 파일)·저장·깨진 파일·gm 명령 (창은 `test_app_smoke`) |
+| `tools/core/details.py` · `tools/adapters/{civ6,victoria3}_detail.py` | **모드 상세**: 어댑터 `details(m)` → `Detail`(만든이·추가/바꾸는 것·그 밖에·필요한 모드, 읽기만) · 써 넣은 한국어 설명 `Info`(`%APPDATA%\게임관리\descriptions\<게임>.json`, 쓸 때의 창작마당 업데이트 시각을 같이 적어 옛 판이면 알림). 문명 6 SQL 은 실행하지 않고 글로 읽는다 |
+| `apps/gamemgr/detail_ui.py` | 목록 오른쪽 상세 칸. 남이 쓴 글이라 전부 escape. 읽기는 창이 작업 스레드에서(고르고 120ms 뒤, 한 번에 하나) |
+| `tests/test_details.py` | 가짜 모드 파일로 두 게임 상세·설명 저장·gm 명령·상세 칸(창과 이어지는 것은 `test_app_smoke`) |
 | `tools/core/presets.py` · `apps/gamemgr/preset_ui.py` | **프리셋** = 이름 + 공유 코드 + 저장 시각(`%APPDATA%\게임관리\presets\<게임>.json`, safeio). 적용은 코드 넣기 창을 프리셋 코드로 채워 연다(같은 안전장치). 깨진 파일은 덮어쓰기 전 `.json.broken` |
 | `tests/test_presets.py` | 저장·덮어쓰기·삭제·이름 규칙·다른 게임 코드·깨진 파일 (창은 `test_app_smoke`) |
 | `apps/gamemgr/updatecheck.py` | **새 버전 확인**: GitHub 최신 릴리스 번호만 읽는다(하루 한 번, `update.json`). 실패는 UNKNOWN(최신이라 하지 않음). zip 배포라 자동 설치 없이 페이지만. 응답 속 주소가 우리 저장소가 아니면 열지 않는다. 시작 확인은 `main` 이 부른다(`--smoke` 는 안 부름 → 빌드가 인터넷에 안 나감) |
@@ -113,6 +116,7 @@ python tools/gm.py log               # 최근 변경 기록(무엇을 언제 왜
 python -m unittest discover -s tests
 python tools/gm.py mods civ6         # 모드 목록과 켜짐/꺼짐/미정. enable/disable 은 기본 미리 보기, --yes 로 실제
 python tools/gm.py kinds civ6 [종류] · kind-set civ6 <종류|자동> <ID...> · kinds-import civ6 <종류.json>   # {번호: 종류} 한 번에
+python tools/gm.py info victoria3 <ID> [--all] · info-todo victoria3 · info-import victoria3 <설명.json>   # 모드 상세 · 설명 없는 모드 · 설명 넣기
 python tools/gm.py share-export civ6 # 지금 켜진 모드 → 공유 코드 한 줄
 python tools/gm.py share-import civ6 <코드> [--yes] [--subscribe]   # 미리 보기 · 적용 · 없는 모드 구독
 python tools/gm.py preset-list civ6 · preset-save civ6 <이름> · preset-apply civ6 <이름> [--yes] · preset-delete civ6 <이름>
@@ -256,9 +260,16 @@ node ~/.claude/tools/mutate.js       # .mutate.json 대로 조건 변이. 프로
 - 림월드: 거의 다 C# 코드라 파일로는 모른다 → 이름의 낱말로. 77개 중 기타 24, 직접 고친 것 26.
 - 이 PC 의 직접 분류는 앱 데이터에만 있다(저장소에 넣지 않는다 — 수집 데이터). 한꺼번에 켜기·끄기는 **보이는 줄만**, 림월드 본편은 `ALWAYS_ON` 이 건너뛴다.
 
+**모드 상세 실측 (2026-12-31, 읽기만):** 빅토리아 3 44개·문명 6 창작마당 153개 모두 오류 0·빈 것 0.
+- 한국어 설명은 Claude 가 **모드 파일을 읽고** 쓴다(API 비용 없음, 이 PC 에만). 제작자 설명과 파일이 다른 것이 실제로 있었다 —
+  자동차 철도 모드는 설명서 50%, 파일 75% · 건설 모드는 설명서의 defines 파일이 없음 · 대학 발명 모드의 교역로 보너스도 없음. **파일 값을 적고 다르면 다르다고 쓴다.**
+- `supply ship restructure` 는 `common/` 이 `.metadata/` 안에 들어 있다(효과 없음으로 보임, 게임에서 확인은 안 함).
+- `strait_english channel` 은 해협 파일을 통째로 대신하는데 옛 판이라 킬 운하가 빠져 있다.
+
 ## 다음 할 일 (살아 있는 계획은 여기 한 곳)
 
 **지금 남은 일 (2026-12-31 기준 — 다음 세션은 여기서)**
+0. **모드 한국어 설명**(사용자 요청 2026-12-31): 빅토리아 3 44개는 넣음 → 말투·길이를 사용자에게 확인받은 뒤 문명 6 창작마당 153개. 공식 DLC 42개는 이름·종류만.
 1. 림월드를 켜서 우리가 쓴 모드 목록이 게임에 그대로 보이는지 — 사용자가 게임 안 할 때.
 2. 받은 모드가 게임(런처)을 켜야 목록에 나타나는지 실측 — 공유 코드·프리셋의 "없는 모드 받기" 안내가 기대는 가정. 사용자가 게임 안 할 때.
 3. (작게) 창 코드 전체 변이 측정은 시간 초과 변이가 섞여 30분+ 걸린다 — 돌릴 때는 백그라운드로, 또는 바뀐 줄만 손으로 뒤집기.
