@@ -209,6 +209,38 @@ class WriteTest(RimBase):
         with self.assertRaises(rw.RimWorldError):                                      # 칸이 없으면 지어내지 않는다
             self.ad.write_state(adapter.State(["ludeon.rimworld", "fight.b"], dict(cur.extra)), "t", expected=cur)
 
+    def test_game_newer_than_config(self):
+        """게임이 오른 뒤 첫 실행이면 게임이 목록을 비운다(1.6 → 1.7 실측). 써 봐야 사라지므로 미리 막는다."""
+        vt = self.root / "RimWorld" / "Version.txt"
+        vt.write_text("1.6.5000 rev1", encoding="utf-8")                                # 같은 1.6 이면 빌드가 달라도 쓴다
+        self.change(enable=["fight.b"])
+        self.assertIn("fight.b", self.ad.read_state().active)
+        self.assertIsNone(self.mods()["ludeon.rimworld"].extra["note"])
+
+        vt.write_text("1.7.5041 rev1065", encoding="utf-8")
+        before = self.cfg.read_bytes()
+        with self.assertRaisesRegex(rw.RimWorldError, "1.7.*1.6"):
+            self.change(disable=["fight.b"])
+        self.assertEqual(self.cfg.read_bytes(), before)
+        ms = self.mods()
+        self.assertIn("목록을 비웁니다", ms["ludeon.rimworld"].extra["note"])
+        self.assertIn("1.7 미지원", ms["fight.b"].extra["note"])                        # 지원 여부는 게임 쪽 판으로 본다
+        self.on = ["RimWorldWin64.exe"]
+        with self.assertRaises(running.GameRunning):                                    # 켜져 있으면 그 까닭이 먼저
+            self.change(disable=["fight.b"])
+        self.on = []
+
+        self.cfg.write_bytes(before.replace(b"<version>1.6", b"<version>1.7"))          # 게임을 한 번 켜서 판이 맞으면 쓴다
+        self.change(disable=["fight.b"])
+        self.assertNotIn("fight.b", self.ad.read_state().active)
+        vt.write_text("???", encoding="utf-8")                                          # 못 읽는 판이면 막지 않는다
+        self.assertIsNone(self.ad.outdated())
+
+    def test_catalog_exe_covers_both_engines(self):
+        """1.7 부터 RimWorld.exe 다. 옛 이름만 있어 켜진 게임을 못 알아봤다(실측)."""
+        exe = {e.lower() for e in catalog.game("rimworld").exe}
+        self.assertLessEqual({"rimworld.exe", "rimworldwin64.exe"}, exe)
+
     def test_load_after_by_version(self):
         self.write(self.ws / "960" / "About" / "About.xml",
                    '<ModMetaData><name>판별 순서</name><packageId>By.Version</packageId><supportedVersions><li>1.6</li>'

@@ -29,6 +29,7 @@ OFFICIAL_NAMES = {CORE: "RimWorld 본편", "ludeon.rimworld.royalty": "Royalty (
 ABOUT = Path("About") / "About.xml"
 ACTIVE_RE = re.compile(r"(?P<ind>[ \t]*)<activeMods\s*/>|(?P<ind2>[ \t]*)<activeMods>.*?</activeMods>", re.S)
 VERSION_RE = re.compile(r"<version>\s*(\d+)\.(\d+)")
+GAME_VERSION_RE = re.compile(r"\s*(\d+)\.(\d+)")
 INDENT = "  "
 
 
@@ -185,9 +186,34 @@ class RimWorldAdapter(adapter.GameAdapter):
         except FileNotFoundError:
             raise adapter.MissingStateFile(f"림월드 모드 설정 파일이 없습니다: {self.config_path()} (게임을 한 번 켜면 만들어집니다)")
 
-    def version(self, text: str | None = None) -> str | None:
+    def config_version(self, text: str | None = None) -> str | None:
         m = VERSION_RE.search(self._config_text() if text is None else text)
         return f"{m.group(1)}.{m.group(2)}" if m else None
+
+    def game_version(self) -> str | None:
+        """설치된 게임의 판(게임 폴더 Version.txt). 없거나 못 읽으면 None."""
+        for data in self.game.dirs.get("official", []):
+            try:
+                m = GAME_VERSION_RE.match((data.parent / "Version.txt").read_text(encoding="utf-8-sig", errors="replace"))
+            except OSError:
+                continue
+            if m:
+                return f"{m.group(1)}.{m.group(2)}"
+        return None
+
+    def version(self, text: str | None = None) -> str | None:
+        """모드가 이 판을 지원하는지 볼 때 쓰는 판. 게임이 오른 뒤 아직 안 켰으면 설정 파일은 옛 판이라 게임 쪽이 먼저다."""
+        return self.game_version() or self.config_version(text)
+
+    def outdated(self) -> str | None:
+        """설정이 게임보다 옛(다른) 판이면 까닭을, 아니면 None.
+
+        이때 써 봐야 소용없다. 게임이 켜지면서 "Mods config data is from version … Resetting" 하고 목록을 본편만 남긴다(1.6 → 1.7 실측).
+        """
+        game, cfg = self.game_version(), self.config_version()
+        if game and cfg and game != cfg:
+            return f"게임은 {game}인데 모드 설정은 {cfg} 판입니다. 게임이 처음 켜질 때 모드 목록을 비웁니다"
+        return None
 
     def _active(self, text: str) -> list[str]:
         try:
@@ -262,6 +288,9 @@ class RimWorldAdapter(adapter.GameAdapter):
                 if early:
                     notes.append("이 앞에 와야 함: " + ", ".join(early))
             out[m.id] = notes
+        old = self.outdated()
+        if old and CORE in out:
+            out[CORE].insert(0, old + ". 게임을 한 번 켰다 끈 뒤 모드를 켜세요")
         return out
 
     # ---------- 쓰기 ----------
@@ -279,6 +308,12 @@ class RimWorldAdapter(adapter.GameAdapter):
 
     def normalize(self, s: State) -> State:
         return State(list(dict.fromkeys(s.active)), dict(s.extra))
+
+    def _write_locked(self, new: State, reason: str, expected: State) -> Path:
+        old = None if self.running() else self.outdated()      # 켜져 있으면 그 까닭을 먼저 말한다
+        if old:
+            raise RimWorldError(f"{old}. 게임을 한 번 켰다 끈 뒤 다시 적용하세요.")
+        return super()._write_locked(new, reason, expected)
 
     def _write_state(self, new: State) -> None:
         want = self.normalize(new).active

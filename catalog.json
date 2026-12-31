@@ -38,7 +38,7 @@
       "slug": "rimworld",
       "name": "RimWorld",
       "meta": "rimworld",
-      "exe": ["RimWorldWin64.exe"],
+      "exe": ["RimWorld.exe", "RimWorldWin64.exe"],
       "local_mod_dirs": ["{steam_common}/RimWorld/Mods"],
       "config_files": ["{locallow}/Ludeon Studios/RimWorld by Ludeon Studios/Config"],
       "save_dirs": ["{locallow}/Ludeon Studios/RimWorld by Ludeon Studios/Saves"],
