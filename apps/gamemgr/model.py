@@ -142,6 +142,11 @@ class GameView:
         on, off = self.pending()
         return self.ad.with_changes(self.state, [m.id for m in on], [m.id for m in off])
 
+    def warnings(self, p: share.Plan | None = None) -> list[tuple[Mod, str]]:
+        """적용하면 새로 생길 주의(체크한 것, 또는 공유 코드 계획 p). 막지는 않고 적용 전에 보여 준다."""
+        new = self.new_state() if p is None else share.new_state(self.ad, self.state, p)
+        return self.ad.new_notes(self.mods, self.state, new)
+
     def reason(self) -> str:
         on, off = self.pending()
         parts = []

@@ -110,6 +110,29 @@ class WindowSmoke(Civ6Base):
         self.assertEqual(self.w.btable.rowCount(), 1)    # 백업 탭이 새로 고쳐졌다
         self.assertGreater(self.w.ltable.rowCount(), 0)
 
+    def test_new_warnings_shown_before_apply(self):
+        from share_ui import ShareDialog
+        m = next(m for m in self.w.view.mods if m.extra.get("enabled") is not True)
+        with Patch(self.w.view, "warnings", lambda p=None: [(m, f"이유{i}") for i in range(7)]), \
+                Patch(QMessageBox, "exec", lambda box: (self.asked.append((box.text(), box.detailedText())),
+                                                        QMessageBox.StandardButton.Cancel)[1]):
+            self.w.view.set(m.id, True)
+            self.w._apply()
+            text, detail = self.asked[-1]
+            self.assertIn("이유4", text)
+            self.assertNotIn("이유5", text)                  # 많으면 창이 화면보다 길어진다
+            self.assertIn("2개 더", text)
+            self.assertIn("이유6", detail)
+            self.w.view.discard()
+            d = ShareDialog(self.w.view, code=self.w.view.share_code())
+            self.assertNotIn("주의", d.summary.text())        # 바뀔 것이 없으면 주의도 없다
+            on = next(x for x in self.w.view.mods if x.extra.get("enabled") and x.workshop_id)
+            on.extra["enabled"] = False                       # 코드에는 켜짐, 지금은 꺼짐 → 켤 것이 생긴다
+            d.check()
+            self.assertIn("주의 7개", d.summary.text())
+            self.assertTrue(any("이유6" in d.list.item(i).text() for i in range(d.list.count())))
+            d.close()
+
     def test_cancel_in_confirm_writes_nothing(self):
         self.click("cccc-ws1", False)
         with Patch(QMessageBox, "exec", lambda box: QMessageBox.StandardButton.Cancel):

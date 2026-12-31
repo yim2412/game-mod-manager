@@ -31,6 +31,7 @@ OFF_BG = QBrush(QColor(theme.OFF_BG))
 # 모드 표의 칸 차례
 COL_ON, COL_ORDER, COL_NAME, COL_KIND, COL_SOURCE, COL_WID, COL_NOTE = range(7)
 ALL_KINDS = "전체"
+WARN_SHOWN = 5   # 적용 확인 창에 바로 보여 줄 주의 수. 나머지는 자세히 보기에
 FILTERS = ["전체", "켜짐", "꺼짐", "기록 없음", "주의 있음", "바꾼 것"]
 STATE_TEXT = {True: "켜짐", False: "꺼짐", None: "꺼짐(기록 없음)"}
 # 문명 6에서 실측(2026-11-29): 구성에 기록이 없는 모드를 게임은 '비활성화 콘텐츠'에 둔다 → 화면도 꺼짐으로 보여 준다
@@ -512,11 +513,15 @@ class MainWindow(QMainWindow):
             return
         on, off = self.view.pending()
         lines = [f"켜기  {m.title or m.id}" for m in on] + [f"끄기  {m.title or m.id}" for m in off]
+        warns = [f"⚠ {m.title or m.id}: {note}" for m, note in self.view.warnings()]
         box = QMessageBox(self)
         box.setWindowTitle("적용할까요?")
         box.setText(f"{self.entry.title}: 켜기 {len(on)}개, 끄기 {len(off)}개를 바꿉니다.\n"
-                    "바꾸기 전에 설정과 세이브를 백업합니다. 게임(과 런처)은 꺼져 있어야 합니다.")
-        box.setDetailedText("\n".join(lines))
+                    "바꾸기 전에 설정과 세이브를 백업합니다. 게임(과 런처)은 꺼져 있어야 합니다."
+                    + ("\n\n" + "\n".join(warns[:WARN_SHOWN]) if warns else "")
+                    + (f"\n주의가 {len(warns) - WARN_SHOWN}개 더 있습니다. 자세히 보기에서 확인하세요."
+                       if len(warns) > WARN_SHOWN else ""))
+        box.setDetailedText("\n".join(lines + warns))
         box.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
         if box.exec() != QMessageBox.StandardButton.Ok:
             return

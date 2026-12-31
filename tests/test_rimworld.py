@@ -105,6 +105,50 @@ class ReadTest(RimBase):
         self.cfg.write_bytes(config_bytes(["fight.b"]))
         self.assertIsNone(self.mods()["fight.a"].extra["note"])                        # 꺼진 모드끼리는 충돌을 안 띄운다
 
+    def new_notes(self, enable=(), disable=()):
+        cur, mods = self.ad.read_state(), self.ad.list_mods()
+        return [(m.id, n) for m, n in self.ad.new_notes(mods, cur, self.ad.with_changes(cur, list(enable), list(disable)))]
+
+    def test_new_notes_before_writing(self):
+        self.assertIsNone(self.mods()["some.tool"].extra["note"])      # 저장된 상태만 보면 아무 말이 없다
+        self.assertEqual(self.new_notes(["some.tool"]), [("some.tool", "필요한 모드 꺼짐: HugsLib")])
+        self.assertEqual(self.new_notes(["some.tool", "unlimitedhugs.hugslib", "brrainz.harmony"]), [])
+        self.assertEqual(self.new_notes(["fight.a", "fight.b"]), [("fight.a", "충돌: 싸움 B")])
+        # 꺼져 있을 때부터 있던 주의도 켤 때는 다시 알린다
+        self.assertEqual(self.new_notes(["old.mod"]), [("old.mod", "1.6 미지원(지원: 1.4, 1.5)")])
+
+    def test_new_notes_when_turning_off_dependency(self):
+        self.cfg.write_bytes(config_bytes(["brrainz.harmony", "ludeon.rimworld", "unlimitedhugs.hugslib", "old.mod"]))
+        # 켜져 있던 옛 모드의 주의는 새로 생긴 것이 아니라 빠진다
+        self.assertEqual(self.new_notes(disable=["brrainz.harmony"]),
+                         [("unlimitedhugs.hugslib", "필요한 모드 꺼짐: Harmony")])
+
+    def test_commands_and_view_show_new_notes(self):
+        import contextlib
+        import io
+        import gm
+        sys.path.insert(0, str(ROOT / "apps" / "gamemgr"))
+        import model
+        want = "[주의] 도구 모드: 필요한 모드 꺼짐: HugsLib"
+        before = self.cfg.read_bytes()
+        with Patch(gm, "_game", lambda slug: self.game), Patch(adapters, "get", lambda g: self.ad):
+            view = model.GameView(self.game)
+            view.load()
+            view.set("some.tool", True)
+            self.assertEqual([(m.id, n) for m, n in view.warnings()], [("some.tool", "필요한 모드 꺼짐: HugsLib")])
+            sender = self.ad.list_mods()
+            for m in sender:
+                m.extra["enabled"] = m.id in ("ludeon.rimworld", "some.tool")
+            code = share.encode("test-rim", sender)
+            view.discard()                                            # 체크와 상관없이 코드 계획으로 계산한다
+            self.assertEqual([m.id for m, _ in view.warnings(view.share_plan(code))], ["some.tool"])
+            for args in (["enable", "test-rim", "some.tool"], ["share-import", "test-rim", code]):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    gm.main(args)
+                self.assertIn(want, buf.getvalue())
+        self.assertEqual(self.cfg.read_bytes(), before)
+
     def test_state_and_missing_config(self):
         st = self.ad.read_state()
         self.assertEqual(st.active, ["ludeon.rimworld"])

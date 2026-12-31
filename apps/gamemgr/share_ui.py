@@ -102,9 +102,14 @@ class ShareDialog(QDialog):
             self.list.addItem(f"없음   창작마당 {w}" + (f"  ({self.got[w]})" if w in self.got else ""))
         for x in p.missing_other:
             self.list.addItem(f"없음   {x}  (창작마당 모드가 아니라 받을 수 없습니다)")
+        warns = self.view.warnings(p) if p.changes() else []
+        for m, note in warns:
+            self.list.addItem(f"주의   {self._name(m)}: {note}")
         parts = [f"켜기 {len(p.enable)}개", f"끄기 {len(p.disable)}개"]
         if p.missing_workshop or p.missing_other:
             parts.append(f"없는 모드 {len(p.missing_workshop) + len(p.missing_other)}개")
+        if warns:
+            parts.append(f"주의 {len(warns)}개")
         text = " · ".join(parts)
         if p.missing_workshop:
             text += ("\n없는 모드는 [없는 모드 받기]로 받은 뒤, 게임(런처)을 한 번 켰다 끄고 이 창에서 다시 [코드 확인]을 눌러야 켤 수 "

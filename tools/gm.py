@@ -223,6 +223,11 @@ def cmd_kinds_import(a):
     return 0
 
 
+def _print_new_notes(ad, mods, cur, new) -> None:
+    for m, note in ad.new_notes(mods, cur, new):
+        print(f"  [주의] {m.title or m.id}: {note}")
+
+
 def _toggle(a, on: bool):
     g = _game(a.slug)
     ad = adapters.get(g)
@@ -241,6 +246,7 @@ def _toggle(a, on: bool):
     if new == ad.normalize(cur):
         print("[정보] 이미 그 상태다. 바꿀 것이 없다")
         return 0
+    _print_new_notes(ad, mods, cur, new)
     if not a.yes:
         print("[정보] 미리 보기만 했다. 실제로 하려면 --yes (게임을 끈 상태에서)")
         return 0
@@ -285,10 +291,12 @@ def cmd_share_import(a):
     if not p.changes():
         print("[정보] 이 PC 에 있는 모드는 이미 코드와 같다")
         return 0
+    cur = ad.read_state()
+    _print_new_notes(ad, mods, cur, share.new_state(ad, cur, p))
     if not a.yes:
         print("[정보] 미리 보기만 했다. 실제로 하려면 --yes (게임을 끈 상태에서)")
         return 0
-    b = share.apply(ad, ad.read_state(), p)
+    b = share.apply(ad, cur, p)
     print(f"[OK] 바꿨다. 바꾸기 전 백업: {b}")
     if p.missing_workshop:
         print("[정보] 없는 모드는 아직 켜지 않았다. 받은 뒤 게임(런처)을 한 번 켰다 끄고 코드를 다시 넣으세요")

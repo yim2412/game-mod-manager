@@ -97,7 +97,18 @@ class GameAdapter:
         """모드 파일을 읽어 정한 대표 종류(KINDS 중 하나). 모르면 None. 읽기만 한다."""
         return None
 
+    def notes(self, mods: list[Mod], s: State) -> dict[str, list[str]]:
+        """상태가 s 일 때 모드마다 띄울 주의. 저장하기 전의 상태로도 부른다."""
+        return {}
+
     # --- 공통 도우미 ---
+    def new_notes(self, mods: list[Mod], cur: State, new: State) -> list[tuple[Mod, str]]:
+        """cur 를 new 로 바꾸면 켜진 모드에 새로 생길 주의. 이미 켜져 있던 모드에 원래 있던 것은 뺀다."""
+        before, after = self.notes(mods, cur), self.notes(mods, new)
+        was, on = set(cur.active), set(new.active)
+        return [(m, n) for m in mods if m.id in on for n in after.get(m.id, [])
+                if m.id not in was or n not in before.get(m.id, [])]
+
     def find(self, token: str, mods: list[Mod] | None = None) -> list[Mod]:
         """사람이 친 이름표(게임 식별자 또는 창작마당 번호)에 맞는 모드. 창작마당 항목 하나에 모드가 여럿일 수 있다."""
         t = token.strip().lower()

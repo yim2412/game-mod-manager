@@ -228,19 +228,21 @@ class RimWorldAdapter(adapter.GameAdapter):
             title = OFFICIAL_NAMES.get(mid, info["name"]) if source == "official" else info["name"]
             mods.append(Mod(id=mid, title=title, source=source, path=folder, workshop_id=wid,
                             extra={"enabled": mid in pos, "position": pos.get(mid), "info": info}))
-        self._notes(mods, active, ver)
+        notes = self.notes(mods, State(active, {"version": ver}))
+        for m in mods:
+            m.extra["note"] = " · ".join(notes[m.id]) or None
         return sorted(mods, key=lambda m: (m.extra["position"] is None, m.extra["position"] or 0,
                                            m.source != "official", (m.title or "").lower()))
 
-    @staticmethod
-    def _notes(mods: list[Mod], active: list[str], ver: str | None) -> None:
+    def notes(self, mods: list[Mod], s: State) -> dict[str, list[str]]:
         """주의 칸: 필요한 모드 없음·꺼짐, 이 판 미지원, 켜진 모드끼리 충돌, 순서 어긋남. 게임 없이 About.xml 로."""
+        active, ver, out = s.active, s.extra.get("version"), {}
         have = {m.id for m in mods} | {m.id.removesuffix("_steam") for m in mods}
         on = set(active)
         pos = {m: i for i, m in enumerate(active)}
         names = {m.id: m.title for m in mods}
         for m in mods:
-            info = m.extra.pop("info")
+            info = m.extra["info"]
             notes = []
             for d in info["deps"]:
                 if d not in have:
@@ -259,9 +261,8 @@ class RimWorldAdapter(adapter.GameAdapter):
                     notes.append("이 뒤에 와야 함: " + ", ".join(late))
                 if early:
                     notes.append("이 앞에 와야 함: " + ", ".join(early))
-            m.extra["note"] = " · ".join(notes) or None
-            m.extra["deps"] = info["deps"]
-            m.extra["after"], m.extra["before"] = info["after"], info["before"]
+            out[m.id] = notes
+        return out
 
     # ---------- 쓰기 ----------
     def with_changes(self, cur: State, enable=(), disable=()) -> State:
@@ -273,7 +274,7 @@ class RimWorldAdapter(adapter.GameAdapter):
         if CORE in set(disable):
             raise RimWorldError("림월드 본편(Core)은 끌 수 없습니다. 없으면 게임이 뜨지 않습니다.")
         new = super().with_changes(cur, enable, disable)
-        rules = {m.id: (m.extra.get("after") or [], m.extra.get("before") or []) for m in self.list_mods()}
+        rules = {m.id: (m.extra["info"]["after"], m.extra["info"]["before"]) for m in self.list_mods()}
         return State(sort_load_order(new.active, rules), dict(new.extra))
 
     def normalize(self, s: State) -> State:
